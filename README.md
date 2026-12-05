@@ -3,16 +3,8 @@
 Terminal asset watcher for people who live in the shell. Stocks, ETFs and crypto
 in a two-pane TUI — no browser needed.
 
-```
-┌ Assets · 1D ────────┐┌ SAP.DE  SAP SE  stock EUR  191.06  +2.71% (1D) ─────────────┐
-│ SAP.DE     +2.71%   ││ Symbol  Name         Ccy  Price   Chg %   High   Low   Vol  │
-│ EBS.VI     -2.18%   ││ SAP.DE  SAP SE       EUR  191.06  +2.71%  191.60 187.58 ... │
-│ AAPL       -0.28%   ││ ...                                                         │
-│ ...                 ││ Scopes: SAP.DE   1D 5D 1M YTD 6M 1Y 5Y MAX                  │
-│ Setup               ││                                                             │
-│ yahoo (yahoo) on    ││        (Tab toggles to a line chart, +/- change horizon)    │
-└─────────────────────┘└─────────────────────────────────────────────────────────────┘
-```
+![Graph](docs/financial-assets-viewer1.png)
+![Table](docs/financial-assets-viewer2.png)
 
 Two programs share one SQLite cache:
 
@@ -227,4 +219,6 @@ Read [AGENTS.md](AGENTS.md) before changing code (conventions, constraints).
 
 ## License
 
-BSD 3-Clause, see [LICENSE](LICENSE).
+
+SPDX-FileCopyrightText: © 2026 Javor Evstatiev <javor.evstatiev@3pplus.at>
+SPDX-License-Identifier: BSD-3-Clause

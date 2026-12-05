@@ -201,7 +201,11 @@ choices made by the implementing agent within those constraints.
 ---
 
 ## Backlog (not decided)
-* Collect only one provider, or only one specific asset from one provider
+* Move Setup information away from left pane, maybe make it a separate info window, opened with a key ("i"?).
+* Change sort order of assets (left pane) by key ("s"?): alphabetical, no sort (as defined in config file), best , worst performers.
+* Collector: option to run only one provider, or only one specific asset.
+* Rethink usage of top bar, it wastes screen real estate.
+* Rethink keybindings, avoid conflicts with palette (currently cannot focus a pane to maximize). Maybe use "space" instead of tab for switching chart/table view, use "tab" to focus left or right pane?
 * Web-scraper provider (`providers/scraper.py`) — planned by owner.
 * FX assets (type exists).
 * Candlestick chart + volume panel; overlays (SMA/EMA).

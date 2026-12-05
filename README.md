@@ -1,2 +1,230 @@
 # asset_vwr
-Financial assets viewer CLI app
+
+Terminal asset watcher for people who live in the shell. Stocks, ETFs and crypto
+in a two-pane TUI — no browser needed.
+
+```
+┌ Assets · 1D ────────┐┌ SAP.DE  SAP SE  stock EUR  191.06  +2.71% (1D) ─────────────┐
+│ SAP.DE     +2.71%   ││ Symbol  Name         Ccy  Price   Chg %   High   Low   Vol  │
+│ EBS.VI     -2.18%   ││ SAP.DE  SAP SE       EUR  191.06  +2.71%  191.60 187.58 ... │
+│ AAPL       -0.28%   ││ ...                                                         │
+│ ...                 ││ Scopes: SAP.DE   1D 5D 1M YTD 6M 1Y 5Y MAX                  │
+│ Setup               ││                                                             │
+│ yahoo (yahoo) on    ││        (Tab toggles to a line chart, +/- change horizon)    │
+└─────────────────────┘└─────────────────────────────────────────────────────────────┘
+```
+
+Two programs share one SQLite cache:
+
+| Program             | Role                                                                  |
+|---------------------|-----------------------------------------------------------------------|
+| `asset_vwr-collect` | One-shot collector. Runs all configured providers sequentially and writes to the cache. Run it from cron. |
+| `asset_vwr`         | The viewer. Reads the cache only; it never contacts a data provider.  |
+
+Design rationale for every choice is in [docs/DECISIONS.md](docs/DECISIONS.md).
+How to add a data provider: [docs/PROVIDERS.md](docs/PROVIDERS.md).
+
+---
+
+## 1. Requirements
+
+* Linux, Python **3.9 or newer** (tested with 3.9 and 3.12).
+* Internet access for the collector (Yahoo Finance via `yfinance`).
+* A terminal with 256 colours / UTF-8 (braille characters are used for charts).
+
+| OS             | Python                                   | Install prerequisites (as root)                       |
+|----------------|------------------------------------------|-------------------------------------------------------|
+| RHEL 9         | 3.9 is the default `python3`             | `dnf install python3 python3-pip`                     |
+| RHEL 8         | default is 3.6 → install 3.9 or newer    | `yum install python39` (or `python3.11`, `python3.12`)|
+| Ubuntu 24.04+  | 3.12 is the default `python3`            | `apt install python3-venv python3-pip`                |
+
+On RHEL 8 use `python3.9` (or `python3.11` / `python3.12`) instead of `python3`
+in all commands below.
+
+## 2. Setup (venv)
+
+All external libraries are installed into a project-local virtual environment;
+nothing is installed system-wide.
+
+```bash
+git clone <repo-url> asset_vwr        # or unpack the tarball / clone the bundle
+cd asset_vwr
+
+python3 -m venv .venv                 # RHEL 8: python3.9 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+
+# viewer + collector (yfinance provider)
+pip install -e ".[yahoo]"
+#   viewer only (e.g. on a machine that just reads a shared cache):
+#   pip install -e .
+#   development (adds pytest):
+#   pip install -e ".[dev]"
+```
+
+What gets installed:
+
+| Package                       | Used by   | Why                                    |
+|-------------------------------|-----------|----------------------------------------|
+| `textual`                     | viewer    | TUI framework (panes, keys, tables)    |
+| `textual-plotext`, `plotext<6`| viewer    | terminal charts inside Textual         |
+| `tomli` (Python < 3.11 only)  | both      | TOML parser (`tomllib` is stdlib on 3.11+) |
+| `yfinance` (extra `yahoo`)    | collector | Yahoo Finance provider; pulls in pandas/numpy |
+
+You can always call the tools without activating the venv:
+`/path/to/asset_vwr/.venv/bin/asset_vwr` and `.../.venv/bin/asset_vwr-collect`.
+
+## 3. Configure
+
+```bash
+asset_vwr --init                      # writes ~/.config/asset_vwr/config.toml (never overwrites)
+$EDITOR ~/.config/asset_vwr/config.toml
+```
+
+The example config (`src/asset_vwr/config.example.toml`, also printed by
+`asset_vwr --print-config`) is commented. In short:
+
+```toml
+[providers.yahoo]
+type = "yahoo"
+intervals = ["1d", "5m"]              # daily history + intraday for the 1D/5D chart
+
+[[assets]]
+symbol = "EBS.VI"                     # Yahoo symbol (exchange suffix: .VI Vienna, .DE Xetra, ...)
+type = "stock"                        # stock | etf | crypto
+provider = "yahoo"
+
+[[assets]]
+symbol = "BTC"
+provider_symbol = "BTC-EUR"           # when the provider's symbol differs from what you want to see
+type = "crypto"
+```
+
+Show the locations in use: `asset_vwr --paths`.
+
+Locations (XDG): config `~/.config/asset_vwr/config.toml` (override with `-c` or
+`$ASSET_VWR_CONFIG`), cache `~/.cache/asset_vwr/cache.sqlite` (override with
+`[general] cache_path`). `$XDG_CONFIG_HOME` / `$XDG_CACHE_HOME` are honoured.
+
+## 4. Collect data
+
+```bash
+asset_vwr-collect -v                  # first run backfills (10 y daily, ~60 d of 5-minute bars)
+asset_vwr-collect                     # later runs fetch only new data
+```
+
+Options: `-p NAME` only one provider (repeatable), `--full` re-fetch the whole
+backfill window (e.g. after a stock split), `-v` verbose, `-q` errors only.
+Exit codes: `0` ok (also when skipped because another run holds the lock),
+`1` at least one fetch failed, `2` config error.
+
+### cron
+
+```cron
+# every 5 minutes on weekdays during European/US market hours, plus hourly otherwise
+*/5 7-22 * * 1-5  /home/me/asset_vwr/.venv/bin/asset_vwr-collect -q >> /home/me/.cache/asset_vwr/collect.log 2>&1
+0   *    * * *    /home/me/asset_vwr/.venv/bin/asset_vwr-collect -q >> /home/me/.cache/asset_vwr/collect.log 2>&1
+```
+
+Overlapping runs are prevented by a lock file (`cache.lock` next to the cache).
+Be gentle: Yahoo rate-limits aggressive clients; every 5 minutes for a
+watch-list of a few dozen symbols is fine.
+
+## 5. Use the viewer
+
+```bash
+asset_vwr
+```
+
+| Key            | Action                                                          |
+|----------------|-----------------------------------------------------------------|
+| `↑` `↓` / `k` `j` | select asset                                                 |
+| `PgUp` `PgDn`  | move the selection one page                                     |
+| `Home` `End`   | first / last asset                                              |
+| `/`            | filter the list by symbol or name; `Enter` back to the list, `Esc` clears |
+| `Tab` / `v`    | toggle detail view: table ↔ chart                               |
+| `+` / `-`      | widen / narrow the time scope: 1D 5D 1M YTD 6M 1Y 5Y MAX        |
+| `r`            | refresh (re-read the cache)                                     |
+| `t`            | toggle real-time mode (re-read the cache every `realtime_interval` s) |
+| `Ctrl+P`       | Textual command palette (theme, keys, screenshot, quit)         |
+| `q`            | quit                                                            |
+
+One **time scope** applies everywhere: the % next to each asset in the list,
+the overview table, and the chart all use it, and it stays when you switch
+between table and chart. The list title shows it (`Assets · 1M`).
+
+"Refresh" and "real-time" only re-read the cache. Data is as fresh as the last
+collector run — the status bar shows the data age. The left pane's *Setup*
+section shows what is configured (providers, intervals, asset types, paths) and
+the result of the last collector run per provider (it scrolls if it gets long).
+File locations are not shown there; use `asset_vwr --paths`.
+
+## 6. Portable `.pyz` executable
+
+A [zipapp](https://docs.python.org/3/library/zipapp.html) bundles the code and
+its pure-Python dependencies into one file that runs with any Python ≥ 3.9 —
+no venv or pip on the target machine.
+
+**Limitation:** zipapps cannot load compiled extensions (`.so`). The viewer's
+dependencies are all pure Python, so the **viewer is fully portable**. The
+yfinance provider needs pandas/numpy (compiled), so the **collector inside the
+.pyz needs an interpreter that has `yfinance` installed** (e.g. the venv's).
+
+Build (on any Linux box with Python ≥ 3.9 and internet; run from the repo root):
+
+```bash
+rm -rf build/pyz dist && mkdir -p dist
+python3 -m pip install --target build/pyz --no-binary tomli \
+    "textual>=1.0" "textual-plotext>=1.0" "plotext>=5.2.8,<6" "tomli>=1.1"
+python3 -m pip install --target build/pyz --no-deps .
+rm -rf build/pyz/bin build/pyz/*.dist-info
+find build/pyz -name __pycache__ -prune -exec rm -rf {} +
+find build/pyz -name '*.so'            # must print nothing
+python3 -m zipapp build/pyz -m "asset_vwr.__main__:main" \
+    -p "/usr/bin/env python3" -c -o dist/asset_vwr.pyz
+```
+
+Notes on the build:
+
+* `tomli` is listed unconditionally so the archive also works on 3.9/3.10 when
+  built on 3.11+. `--no-binary tomli` avoids its mypyc-compiled wheel.
+* If the `find … '*.so'` check prints anything, a dependency came in as a
+  compiled wheel; add it to `--no-binary`.
+
+Run it:
+
+```bash
+./dist/asset_vwr.pyz                          # viewer (uses /usr/bin/env python3)
+python3.9 dist/asset_vwr.pyz --init           # pick an interpreter explicitly (RHEL 8)
+/path/to/.venv/bin/python dist/asset_vwr.pyz collect -v   # collector, yfinance from that venv
+```
+
+The resulting file is about 2.6 MB. Copy it to `~/bin/asset_vwr` to use it
+like a normal command.
+
+## 7. Development
+
+```bash
+source .venv/bin/activate
+pip install -e ".[dev]"
+pytest -q
+```
+
+Tests use a fake provider (`tests/fakeprov.py`) — they do not touch the network.
+UI tests drive Textual headlessly via `App.run_test()`.
+Read [AGENTS.md](AGENTS.md) before changing code (conventions, constraints).
+
+## 8. Caveats
+
+* `yfinance` is an unofficial client of Yahoo's web endpoints. No SLA, it can
+  break when Yahoo changes things, and its terms limit use to personal/research
+  purposes. The pluggable provider design exists so it can be replaced.
+* Intraday history from Yahoo is short (5-minute bars ≈ 60 days). The cache
+  accumulates, so intraday history grows as long as the collector runs.
+* Prices are adjusted for splits/dividends. After a split, run
+  `asset_vwr-collect --full` to rewrite the history.
+* Not investment advice; data may be delayed or wrong.
+
+## License
+
+BSD 3-Clause, see [LICENSE](LICENSE).

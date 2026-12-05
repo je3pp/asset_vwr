@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "asset_vwr"
+version = "0.2.0"
+description = "Terminal asset watcher: two-pane TUI over a local SQLite cache, filled by a cron-able collector."
+readme = "README.md"
+license = { text = "BSD-3-Clause" }
+requires-python = ">=3.9"
+authors = [{ name = "asset_vwr contributors" }]
+classifiers = [
+    "Environment :: Console :: Curses",
+    "License :: OSI Approved :: BSD License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
+# Viewer dependencies only. All pure Python, so the viewer can be packed into a .pyz.
+dependencies = [
+    "textual>=1.0",
+    "textual-plotext>=1.0",
+    "plotext>=5.2.8,<6",          # textual-plotext requires plotext < 6
+    "tomli>=1.1; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+# Collector dependencies. yfinance pulls in pandas/numpy (compiled), see docs/DECISIONS.md D-007.
+# yfinance>=1.2 is the newest line that still resolves on Python 3.9 (newer ones need curl_cffi>=0.17, py>=3.10).
+yahoo = ["yfinance>=1.2"]
+dev = ["pytest>=7", "yfinance>=1.2"]
+
+[project.scripts]
+asset_vwr = "asset_vwr.cli:main"
+asset_vwr-collect = "asset_vwr.collector:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+asset_vwr = ["config.example.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

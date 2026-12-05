@@ -1,0 +1,60 @@
+# asset_vwr configuration
+# Default location: ~/.config/asset_vwr/config.toml  (override: -c PATH or $ASSET_VWR_CONFIG)
+# Create it with:   asset_vwr --init
+
+[general]
+# SQLite cache shared by collector and viewer. Default: ~/.cache/asset_vwr/cache.sqlite
+# cache_path = "~/.cache/asset_vwr/cache.sqlite"
+
+[ui]
+detail_pane = "right"        # "right" (default) or "left"
+default_view = "table"       # "table" or "chart"
+default_scope = "1D"         # time scope for list, table and chart (+/-): 1D 5D 1M YTD 6M 1Y 5Y MAX
+realtime_interval = 10       # seconds between cache re-reads when real-time mode ('t') is on
+
+# ---------------------------------------------------------------- providers
+# [providers.<name>]   <name> is referenced by assets. 'type' selects the plugin:
+#   a built-in key ("yahoo") or "package.module:ClassName" for your own provider.
+[providers.yahoo]
+type = "yahoo"
+enabled = true
+intervals = ["1d", "5m"]     # must include "1d"; first non-daily interval feeds the 1D/5D chart
+
+[providers.yahoo.options]
+request_delay = 0.5          # seconds between requests (be polite, avoid rate limits)
+auto_adjust = true           # split/dividend adjusted prices
+backfill_days = { "1d" = 3650, "5m" = 59 }   # history fetched on first run (Yahoo caps 5m at ~60 days)
+
+# ------------------------------------------------------------------- assets
+# symbol           id shown in the UI (and the provider symbol unless provider_symbol is set)
+# type             stock | etf | crypto   (fx reserved)
+# provider         provider name (default: first provider)
+# name, currency   optional display overrides
+[[assets]]
+symbol = "SAP.DE"
+type = "stock"
+provider = "yahoo"
+
+[[assets]]
+symbol = "EBS.VI"
+name = "Erste Group"
+type = "stock"
+provider = "yahoo"
+
+[[assets]]
+symbol = "AAPL"
+type = "stock"
+provider = "yahoo"
+
+[[assets]]
+symbol = "VWCE.DE"
+name = "Vanguard FTSE All-World Acc"
+type = "etf"
+provider = "yahoo"
+
+[[assets]]
+symbol = "BTC"
+provider_symbol = "BTC-EUR"
+name = "Bitcoin"
+type = "crypto"
+provider = "yahoo"

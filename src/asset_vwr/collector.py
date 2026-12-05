@@ -1,0 +1,140 @@
+"""One-shot collector: fetch all configured providers sequentially into the cache.
+
+Designed for cron (D-002). Exit codes: 0 ok (or skipped: another run active),
+1 at least one fetch failed, 2 configuration / setup error.
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import logging
+import sys
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
+
+from . import __version__
+from .cache import Cache
+from .config import Config, ConfigError, load_config
+from .models import DAILY
+from .providers import ProviderError, create_provider
+
+log = logging.getLogger("asset_vwr.collect")
+
+# Re-fetch a little before the last stored bar so the still-forming bar
+# (today's daily bar, the current intraday bar) gets updated.
+OVERLAP = {DAILY: timedelta(days=5)}
+DEFAULT_OVERLAP = timedelta(hours=1)
+
+
+def _err(exc: BaseException) -> str:
+    """ProviderError messages as-is; anything else prefixed with its type (likely a bug)."""
+    return str(exc) if isinstance(exc, ProviderError) else f"{type(exc).__name__}: {exc}"
+
+
+def run(cfg: Config, only: Optional[List[str]] = None, full: bool = False) -> int:
+    """Run one collection pass. Returns number of failed fetches."""
+    cache = Cache.open_rw(cfg.cache_path)
+    run_id = uuid.uuid4().hex[:12]
+    failures = 0
+    try:
+        for pcfg in cfg.providers.values():               # sequential, config order
+            if not pcfg.enabled or (only and pcfg.name not in only):
+                continue
+            assets = cfg.assets_for(pcfg.name)
+            if not assets:
+                continue
+            t0 = time.time()
+            try:
+                provider = create_provider(pcfg.name, pcfg.type, pcfg.options)
+            except Exception as exc:
+                log.error("provider %s: %s", pcfg.name, _err(exc))
+                cache.log_fetch(run_id, pcfg.name, None, None, t0, "error", 0, _err(exc))
+                failures += 1
+                continue
+            log.info("provider %s (%s): %d assets", pcfg.name, pcfg.type, len(assets))
+            try:
+                for asset in assets:
+                    got_bars = False
+                    for interval in pcfg.intervals:
+                        t0 = time.time()
+                        last = None if full else cache.last_ts(pcfg.name, asset.symbol, interval)
+                        start = None
+                        if last is not None:
+                            start = datetime.fromtimestamp(last, timezone.utc) - OVERLAP.get(
+                                interval, DEFAULT_OVERLAP)
+                        try:
+                            bars = provider.fetch_bars(asset, interval, start)
+                        except Exception as exc:   # ProviderError or a provider bug: log, go on
+                            msg = _err(exc)
+                            log.warning("%s %s %s: %s", pcfg.name, asset.symbol, interval, msg)
+                            cache.log_fetch(run_id, pcfg.name, asset.symbol, interval, t0,
+                                            "error", 0, msg)
+                            failures += 1
+                            continue
+                        n = cache.upsert_bars(pcfg.name, bars)
+                        got_bars = True
+                        log.info("%s %s %s: %d bars", pcfg.name, asset.symbol, interval, n)
+                        cache.log_fetch(run_id, pcfg.name, asset.symbol, interval, t0, "ok", n)
+                    if got_bars:
+                        t0 = time.time()
+                        try:
+                            q = provider.fetch_quote(asset)
+                            if q:
+                                cache.upsert_quote(pcfg.name, q)
+                        except Exception as exc:   # a bad quote must never cost the bars
+                            msg = _err(exc)
+                            log.warning("%s %s quote: %s", pcfg.name, asset.symbol, msg)
+                            cache.log_fetch(run_id, pcfg.name, asset.symbol, "quote", t0,
+                                            "error", 0, msg)
+                            failures += 1
+            finally:
+                provider.close()
+    finally:
+        cache.close()
+    return failures
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="asset_vwr-collect",
+        description="Fetch data for all configured providers (sequentially) into the cache. "
+                    "Run from cron.",
+    )
+    ap.add_argument("-c", "--config", help="config file (default: ~/.config/asset_vwr/config.toml)")
+    ap.add_argument("-p", "--provider", action="append",
+                    help="only run this provider (repeatable)")
+    ap.add_argument("--full", action="store_true",
+                    help="ignore cached data and re-fetch the full backfill window")
+    ap.add_argument("-v", "--verbose", action="store_true", help="log every fetch")
+    ap.add_argument("-q", "--quiet", action="store_true", help="only log errors")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    args = ap.parse_args(argv)
+
+    level = logging.ERROR if args.quiet else logging.INFO if args.verbose else logging.WARNING
+    logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stderr)
+
+    try:
+        cfg = load_config(args.config)
+    except ConfigError as exc:
+        log.error("%s", exc)
+        return 2
+
+    lock_path = cfg.cache_path.with_suffix(".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            log.warning("another collector run is active (%s); skipping", lock_path)
+            return 0
+        failures = run(cfg, only=args.provider, full=args.full)
+    if failures:
+        log.error("%d fetch(es) failed; see fetch_log in %s", failures, cfg.cache_path)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

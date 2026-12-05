@@ -1,0 +1,95 @@
+# AGENTS.md — guide for LLM agents and contributors
+
+Read this file and `docs/DECISIONS.md` before changing anything. Decisions there
+were made with the project owner; do not silently reverse them. If a change
+requires revisiting one, add a new decision entry (superseding the old one)
+rather than editing history.
+
+## What this is
+
+`asset_vwr`: terminal asset watcher. A cron-run **collector** fetches market data
+from pluggable **providers** into a **SQLite cache**; a Textual **viewer** shows
+it in two panes. See README.md for user docs.
+
+## Hard constraints
+
+1. **Python 3.9 compatible.** RHEL 9 ships 3.9 (must run there); RHEL 8 (via
+   `python39` or newer) and Ubuntu 24.04+ (3.12) should work.
+   * Use `from __future__ import annotations`; `Optional[X]`, `List[X]` in
+     runtime-evaluated places (dataclass fields are fine with the future import,
+     but `typing` generics are used for consistency).
+   * No `match`, no `X | Y` at runtime, no `tomllib` without the `tomli` fallback,
+     no `zoneinfo`-only features beyond 3.9, no `datetime.UTC` (3.11+).
+   * Test with a 3.9 interpreter before committing (`uv python install 3.9` works).
+2. **The viewer never fetches from providers** (D-003). `ui/` and `analytics.py`
+   must not import `asset_vwr.providers` or any network library. The viewer opens
+   the cache read-only and must not create it.
+3. **Viewer stays pure Python** so it can run from a `.pyz` (D-007). No compiled
+   dependencies in `[project] dependencies`. No file-based resources read via
+   filesystem paths — use inline CSS and `pkgutil.get_data`.
+4. **Collector is one-shot and sequential** (D-002): providers in config order,
+   assets in config order, intervals in config order. No threads/async. One
+   failing fetch must not stop the run — catch *any* exception from provider
+   code, record it in `fetch_log` (D-015).
+   Test live collection on Python 3.9 and a current Python: pip installs
+   different yfinance versions with different return types (D-008).
+5. **Cache accumulates** (D-006). No pruning logic. Schema changes need a
+   `SCHEMA_VERSION` bump and a migration in `Cache.open_rw`.
+6. **Keep it simple.** The owner asked explicitly not to over-engineer.
+   Prefer stdlib. New dependencies need a decision entry.
+7. **Venv documentation.** Any new external library must be added to
+   `pyproject.toml` *and* the README "Setup" table, with the reason.
+8. Licence BSD-3-Clause. Only add dependencies with compatible licences.
+
+## Layout
+
+```
+src/asset_vwr/
+  __main__.py          python -m asset_vwr / .pyz entry; "collect" subcommand dispatch
+  cli.py               `asset_vwr` command (viewer, --init, --print-config)
+  collector.py         `asset_vwr-collect` (one-shot, flock, exit codes 0/1/2)
+  config.py            TOML -> Config dataclasses + validation
+  config.example.toml  shipped example config (package data)
+  models.py            Asset, Bar, Quote, ProviderConfig  <- the provider contract
+  cache.py             SQLite schema + read/write helpers (WAL)
+  analytics.py         pure functions: period stats, chart series, formatting
+  paths.py             XDG paths
+  providers/
+    __init__.py        REGISTRY + lazy loader ("name" or "module:Class")
+    base.py            Provider base class, ProviderError
+    yahoo.py           yfinance implementation
+  ui/app.py            Textual app (layout, bindings, rendering)
+tests/                 pytest; fakeprov.py is a test provider; no network
+docs/DECISIONS.md      decision log (ADR-style)
+docs/PROVIDERS.md      how to write a provider
+```
+
+## Conventions
+
+* Timestamps: UTC epoch seconds (int) everywhere. Daily bars at 00:00 UTC of the
+  trading date (D-009). Convert to local time only when formatting.
+* `Bar.symbol` is always the **config symbol** (`Asset.symbol`), never the
+  provider symbol.
+* Cache primary key `(provider, symbol, interval, ts)`; writes are
+  `INSERT OR REPLACE` (idempotent, overlap re-fetch is safe).
+* Errors from providers: raise `ProviderError`; the collector logs and continues.
+* UI keys are declared in `AssetVwrApp.BINDINGS`; update the README key table
+  when changing them.
+* Run `pytest -q` (all tests must pass, no network) on 3.9 and a current Python.
+
+## Typical tasks
+
+* **Add a provider:** follow docs/PROVIDERS.md; add to `REGISTRY`; add tests with
+  mocked responses; document options in `config.example.toml` and README.
+* **Add a table column:** `analytics.Stats` + `compute_stats`, then
+  `ui/app.py::_render_table`; extend `tests/test_analytics.py`.
+* **Add a time scope:** `analytics.SCOPES` (ordered narrow → wide; one scope for
+  list, table and chart, D-014); handle it in `compute_stats`/`scope_start`.
+* Don't name App attributes after Textual DOM properties (`visible`, `display`,
+  `styles`, …) — it silently breaks the widget.
+* **FX support** (planned): `type = "fx"` is already accepted by config; mostly a
+  provider/symbol question. Check display precision in `fmt_num`.
+
+## Open items / ideas (not yet agreed)
+
+See the "Backlog" section at the end of docs/DECISIONS.md.

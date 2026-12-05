@@ -3,8 +3,8 @@
 Terminal asset watcher for people who live in the shell. Stocks, ETFs and crypto
 in a two-pane TUI — no browser needed.
 
-![Graph](docs/inancial-assets-viewer1.png)
-![Table](docs/inancial-assets-viewer2.png)
+![Graph](docs/financial-assets-viewer1.png)
+![Table](docs/financial-assets-viewer2.png)
 
 Two programs share one SQLite cache:
 

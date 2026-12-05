@@ -219,4 +219,6 @@ Read [AGENTS.md](AGENTS.md) before changing code (conventions, constraints).
 
 ## License
 
-BSD 3-Clause, see [LICENSE](LICENSE).
+
+SPDX-FileCopyrightText: © 2026 Javor Evstatiev <javor.evstatiev@3pplus.at>
+SPDX-License-Identifier: BSD-3-Clause

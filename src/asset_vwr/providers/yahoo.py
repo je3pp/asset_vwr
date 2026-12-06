@@ -115,11 +115,17 @@ class YahooProvider(Provider):
                 self._meta[asset.symbol] = dict(meta)
         except Exception:
             pass
-        return self.frame_to_bars(df, asset.symbol, interval)
+        return self.frame_to_bars(df, asset.symbol, interval, skip_weekend=asset.type == "fx")
 
     @staticmethod
-    def frame_to_bars(df: Any, symbol: str, interval: str) -> List[Bar]:
-        """Convert a yfinance history DataFrame into Bars (also used by tests)."""
+    def frame_to_bars(df: Any, symbol: str, interval: str,
+                      skip_weekend: bool = False) -> List[Bar]:
+        """Convert a yfinance history DataFrame into Bars (also used by tests).
+
+        ``skip_weekend`` (fx, D-022): drop daily bars dated Saturday/Sunday. Yahoo
+        emits a flat weekend bar from a stale quote; real FX sessions start Sunday
+        22:00 UTC and belong to Monday's daily bar. Intraday bars are kept.
+        """
         bars: List[Bar] = []
         if df is None or len(df) == 0:
             return bars
@@ -129,6 +135,8 @@ class YahooProvider(Provider):
                 continue
             if interval in (DAILY, "1wk"):
                 d = idx.date()  # trading date in exchange time zone
+                if skip_weekend and d.weekday() >= 5:
+                    continue
                 ts = calendar.timegm((d.year, d.month, d.day, 0, 0, 0))
             else:
                 ts = int(idx.timestamp())

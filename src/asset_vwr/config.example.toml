@@ -28,9 +28,10 @@ backfill_days = { "1d" = 3650, "5m" = 59 }   # history fetched on first run (Yah
 
 # ------------------------------------------------------------------- assets
 # symbol           id shown in the UI (and the provider symbol unless provider_symbol is set)
-# type             stock | etf | crypto   (fx reserved)
+# type             stock | etf | crypto | fx
 # provider         provider name (default: first provider)
 # name, currency   optional display overrides
+# decimals         optional price decimals (default: automatic, 4 for fx)
 [[assets]]
 symbol = "SAP.DE"
 type = "stock"
@@ -58,4 +59,30 @@ symbol = "BTC"
 provider_symbol = "BTC-EUR"
 name = "Bitcoin"
 type = "crypto"
+provider = "yahoo"
+
+# FX pairs (Yahoo ticker: <BASE><QUOTE>=X). Price = quote currency per 1 unit of base,
+# e.g. EURUSD 1.08 = 1 EUR costs 1.08 USD. Yahoo reports no FX volume (shown as "-").
+[[assets]]
+symbol = "EURUSD"
+provider_symbol = "EURUSD=X"
+name = "Euro / US Dollar"
+type = "fx"
+currency = "USD"
+provider = "yahoo"
+
+[[assets]]
+symbol = "EURCHF"
+provider_symbol = "EURCHF=X"
+name = "Euro / Swiss Franc"
+type = "fx"
+currency = "CHF"
+provider = "yahoo"
+
+[[assets]]
+symbol = "EURGBP"
+provider_symbol = "EURGBP=X"
+name = "Euro / British Pound"
+type = "fx"
+currency = "GBP"
 provider = "yahoo"

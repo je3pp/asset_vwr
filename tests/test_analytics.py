@@ -53,3 +53,17 @@ def test_sort_indices():
     assert an.sort_indices(assets, stats, range(4), "worst") == [1, 0, 2, 3]  # no data last
     assert an.sort_indices(assets, {}, [2, 0], "best") == [0, 2]              # no stats at all
     assert an.sort_indices(assets, stats, [2, 1], "alpha") == [1, 2]          # subset (filter)
+
+
+def test_fx_formatting():
+    """D-022: fx prices with 4 decimals, override via decimals, no fx volume."""
+    from asset_vwr.models import Asset
+    fx = Asset("EURUSD", "y", type="fx", provider_symbol="EURUSD=X")
+    jpy = Asset("EURJPY", "y", type="fx", decimals=2)
+    st = Asset("SAP.DE", "y")
+    assert an.price_digits(fx) == 4 and an.fmt_num(1.08131, an.price_digits(fx)) == "1.0813"
+    assert an.fmt_num(0.8612, an.price_digits(fx)) == "0.8612"
+    assert an.price_digits(jpy) == 2 and an.fmt_num(168.456, 2) == "168.46"
+    assert an.price_digits(st) is None and an.price_digits(None) is None
+    assert an.fmt_num(1.08131, an.price_digits(st)) == "1.08"     # unchanged for stocks
+    assert not an.has_volume(fx) and an.has_volume(st) and an.has_volume(None)

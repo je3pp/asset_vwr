@@ -191,6 +191,23 @@ def fmt_num(v: Optional[float], digits: Optional[int] = None) -> str:
     return f"{v:,.{digits}f}"
 
 
+FX_DECIMALS = 4   # D-022
+
+
+def price_digits(asset: Optional[Asset]) -> Optional[int]:
+    """Decimals for prices of ``asset``: the config override, 4 for fx, else automatic."""
+    if asset is None:
+        return None
+    if asset.decimals is not None:
+        return asset.decimals
+    return FX_DECIMALS if asset.type == "fx" else None
+
+
+def has_volume(asset: Optional[Asset]) -> bool:
+    """FX has no meaningful volume (Yahoo reports 0); show "-" instead (D-022)."""
+    return not (asset and asset.type == "fx")
+
+
 def fmt_pct(v: Optional[float]) -> str:
     return "-" if v is None else f"{v:+.2f}%"
 

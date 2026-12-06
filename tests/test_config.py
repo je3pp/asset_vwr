@@ -10,7 +10,11 @@ def test_example_config_parses(tmp_path):
     cfg = load_config(p)
     assert "yahoo" in cfg.providers
     assert cfg.providers["yahoo"].intraday_interval == "5m"
-    assert {a.type for a in cfg.assets} == {"stock", "etf", "crypto"}
+    assert {a.type for a in cfg.assets} == {"stock", "etf", "crypto", "fx"}
+    fx = {a.symbol: a for a in cfg.assets if a.type == "fx"}
+    assert sorted(fx) == ["EURCHF", "EURGBP", "EURUSD"]
+    assert fx["EURUSD"].remote_symbol == "EURUSD=X" and fx["EURUSD"].currency == "USD"
+    assert all(a.decimals is None for a in fx.values())
     btc = [a for a in cfg.assets if a.symbol == "BTC"][0]
     assert btc.remote_symbol == "BTC-EUR"
     assert cfg.ui.detail_pane == "right"
@@ -28,6 +32,10 @@ def test_missing_file(tmp_path):
     {"providers": {"y": {}}, "assets": [{"symbol": "X", "type": "bond"}]},
     {"providers": {"y": {}}, "assets": [{"symbol": "X"}, {"symbol": "X"}]},
     {"providers": {"y": {}}, "ui": {"detail_pane": "top"}},
+    {"providers": {"y": {}}, "assets": [{"symbol": "X", "decimals": -1}]},
+    {"providers": {"y": {}}, "assets": [{"symbol": "X", "decimals": 11}]},
+    {"providers": {"y": {}}, "assets": [{"symbol": "X", "decimals": "4"}]},
+    {"providers": {"y": {}}, "assets": [{"symbol": "X", "decimals": True}]},
 ])
 def test_invalid(data):
     with pytest.raises(ConfigError):
@@ -66,10 +74,17 @@ def test_sort_config():
 
 
 def test_version_consistent():
-    """__version__ and pyproject.toml must not drift apart (0.3.0)."""
+    """__version__ and pyproject.toml must not drift apart (0.3.1)."""
     import re
     from pathlib import Path
 
     from asset_vwr import __version__
     text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text()
     assert re.search(r'^version = "([^"]+)"', text, re.M).group(1) == __version__
+
+
+def test_decimals_config():
+    cfg = parse_config({"providers": {"y": {}},
+                        "assets": [{"symbol": "USDJPY", "type": "fx", "decimals": 2},
+                                   {"symbol": "X"}]})
+    assert cfg.assets[0].decimals == 2 and cfg.assets[1].decimals is None

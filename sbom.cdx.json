@@ -77,7 +77,7 @@
       "version": "1.4.0"
     },
     {
-      "bom-ref": "asset_vwr==0.3.0",
+      "bom-ref": "asset_vwr==0.3.1",
       "description": "Terminal asset watcher: two-pane TUI over a local SQLite cache, filled by a cron-able collector.",
       "licenses": [
         {
@@ -94,9 +94,9 @@
         }
       ],
       "name": "asset_vwr",
-      "purl": "pkg:pypi/asset-vwr@0.3.0",
+      "purl": "pkg:pypi/asset-vwr@0.3.1",
       "type": "library",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     {
       "bom-ref": "BomRef.21263713295970432.8590966483500729",
@@ -124,7 +124,7 @@
       ],
       "name": "asset_vwr",
       "type": "library",
-      "version": "0.3.0"
+      "version": "0.3.1"
     },
     {
       "bom-ref": "attrs==26.1.0",
@@ -2154,7 +2154,7 @@
         "textual==8.2.8",
         "yfinance==1.8.0"
       ],
-      "ref": "asset_vwr==0.3.0"
+      "ref": "asset_vwr==0.3.1"
     },
     {
       "ref": "attrs==26.1.0"

@@ -95,8 +95,10 @@ docs/PROVIDERS.md      how to write a provider
   list, table and chart, D-014); handle it in `compute_stats`/`scope_start`.
 * Don't name App attributes after Textual DOM properties (`visible`, `display`,
   `styles`, …) — it silently breaks the widget.
-* **FX support** (planned): `type = "fx"` is already accepted by config; mostly a
-  provider/symbol question. Check display precision in `fmt_num`.
+* **FX** (D-022): FX pairs are ordinary Yahoo assets with `type = "fx"`. Price
+  decimals come from `analytics.price_digits(asset)` (per-asset `decimals`, else 4 for
+  fx, else automatic); volume display is gated by `analytics.has_volume(asset)`. Any new
+  price/volume cell in the UI must use both helpers.
 
 ## Open items / ideas (not yet agreed)
 

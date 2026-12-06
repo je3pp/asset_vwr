@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-ASSET_TYPES = ("stock", "etf", "crypto", "fx")  # fx reserved for later
+ASSET_TYPES = ("stock", "etf", "crypto", "fx")  # fx: currency pairs (D-022)
 DAILY = "1d"
 
 
@@ -20,6 +20,7 @@ class Asset:
     name: str = ""                   # display name (optional, provider may supply)
     provider_symbol: str = ""        # symbol as the provider knows it (default: symbol)
     currency: str = ""               # display currency override (optional)
+    decimals: Optional[int] = None   # price decimals override (default: by type, D-022)
 
     @property
     def remote_symbol(self) -> str:

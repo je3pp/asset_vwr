@@ -25,7 +25,7 @@ from textual_plotext import PlotextPlot
 from .. import __version__
 from ..analytics import (SCOPE_KEYS, SORT_LABELS, SORT_MODES, Stats, chart_series,
                          compute_stats, fmt_age, fmt_num, fmt_pct, fmt_ts, fmt_volume,
-                         sort_indices)
+                         has_volume, price_digits, sort_indices)
 from ..cache import Cache
 from ..config import Config
 from ..models import DAILY, Asset
@@ -333,7 +333,7 @@ class AssetVwrApp(App):
         else:
             name = (st.name if st else "") or a.name
             ccy = (st.currency if st else "") or a.currency
-            price = fmt_num(st.price) if st else "-"
+            price = fmt_num(st.price, price_digits(a)) if st else "-"
             chg = _color_pct(st.change_pct) if st else "-"
             title.update(f"{a.symbol}  {name}  [dim]{a.type} {ccy}[/]   {price}  {chg} ({self.scope})")
         self._render_status()
@@ -357,9 +357,11 @@ class AssetVwrApp(App):
         for i in self.shown:                       # same order as the list (D-017)
             a = self.cfg.assets[i]
             st = self.stats.get(i) or Stats()
+            d = price_digits(a)                    # 4 decimals for fx (D-022)
             ov.add_row(a.symbol, ((st.name or a.name) or "")[:24], st.currency or a.currency,
-                       fmt_num(st.price), _color_pct(st.change_pct), fmt_num(st.high),
-                       fmt_num(st.low), fmt_volume(st.volume), fmt_age(st.updated))
+                       fmt_num(st.price, d), _color_pct(st.change_pct), fmt_num(st.high, d),
+                       fmt_num(st.low, d), fmt_volume(st.volume if has_volume(a) else None),
+                       fmt_age(st.updated))
         if self.selected in self.shown:
             ov.move_cursor(row=self.shown.index(self.selected))
         sc = self.query_one("#scopes", DataTable)
@@ -369,11 +371,13 @@ class AssetVwrApp(App):
         if not (a and self.cache):
             return
         pcfg = self.cfg.providers.get(a.provider)
+        d = price_digits(a)
         for scope in SCOPE_KEYS:
             s = compute_stats(self.cache, a, pcfg, scope)
             marker = "> " if scope == self.scope else "  "
-            sc.add_row(marker + scope, fmt_num(s.ref), fmt_num(s.change), _color_pct(s.change_pct),
-                       fmt_num(s.high), fmt_num(s.low), fmt_volume(s.volume))
+            sc.add_row(marker + scope, fmt_num(s.ref, d), fmt_num(s.change, d),
+                       _color_pct(s.change_pct), fmt_num(s.high, d), fmt_num(s.low, d),
+                       fmt_volume(s.volume if has_volume(a) else None))
 
     def _render_chart(self) -> None:
         widget = self.query_one("#chart", PlotextPlot)

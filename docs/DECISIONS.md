@@ -12,7 +12,8 @@ choices made by the implementing agent within those constraints.
 * **Context:** Users who work mostly in the terminal want to check assets without a browser.
 * **Decision:** A terminal "asset watch" app in Python. Asset classes: stocks,
   ETFs, crypto. FX "maybe later". Keep it simple.
-* **Consequences:** `Asset.type` ∈ {stock, etf, crypto, fx}; `fx` accepted but untested.
+* **Consequences:** `Asset.type` ∈ {stock, etf, crypto, fx}; `fx` accepted but untested
+  (supported since 0.3.1, see D-022).
 
 ## D-002 Collector: separate, one-shot, sequential *(owner)*
 
@@ -289,11 +290,51 @@ choices made by the implementing agent within those constraints.
   (dependencies unchanged). Regenerate it with `cyclonedx-py environment` when
   dependencies change.
 
+## D-022 FX pairs via Yahoo *(owner; details: agent defaults accepted)* — 0.3.1
+
+* **Context:** The owner wants the main FX pairs: EUR/USD, EUR/CHF, EUR/GBP. Other
+  provider options were reviewed on 2026-12-06 (Twelve Data, Alpha Vantage, EODHD,
+  Finnhub, FMP, Tiingo, Stooq, CoinGecko, Kraken, ECB). None offers Vienna/Xetra data
+  for free; the free plans of Tiingo forbid persistent storage, Finnhub has no free
+  candles, Stooq now needs a captcha-issued key. No new provider was added.
+* **Options:** (a) Yahoo tickers `EURUSD=X` etc. with the existing provider,
+  (b) ECB Data Portal (official, keyless, but only one daily reference rate, no
+  intraday), (c) a keyed FX API.
+* **Decision:** (a). Checked live on 2026-12-06: daily history from 1999–2003 and 5m
+  bars for EURUSD=X, EURCHF=X, EURGBP=X, USDCHF=X, GBPUSD=X. Daily bars are indexed
+  at 00:00 Europe/London; the provider already takes the date in the exchange time zone
+  (D-009), so no special handling. Volume is always 0.
+* **Details:**
+  * Config symbol without `=X` (`EURUSD`), Yahoo ticker in `provider_symbol`;
+    `currency` = quote currency. `-a EURUSD` refreshes one pair (D-020, unchanged; the
+    Yahoo ticker is not accepted as an alias — one name per asset).
+  * Price display: 4 decimals for `fx` (`analytics.FX_DECIMALS`). New optional per-asset
+    `decimals` (int 0..10) overrides for any type, e.g. JPY pairs. Applies to the detail
+    title, overview table and scopes table; the chart axis stays automatic.
+  * Volume for `fx` is shown as `-` (display only; the 0 values stay in the cache).
+  * Weekend daily bars: Yahoo returned a flat Sunday daily bar for EURCHF=X (from a
+    stale weekend quote), which made 1D compare Sunday with Friday. The Yahoo provider
+    drops daily bars dated Sat/Sun for `fx` assets (`frame_to_bars(skip_weekend=...)`).
+    Intraday bars are kept (Sunday 22:00 UTC onwards is real trading). The quote may
+    still carry a weekend timestamp, so `Upd` can show a weekend age for a pair.
+  * Intraday scopes treat fx like stocks (sessions = UTC days). FX trades about
+    Sun 22:00 – Fri 22:00 UTC, so on Sunday night 1D shows only the first hours.
+  * Example config: the three EUR pairs at the end of the list (config order = unsorted
+    order). `--init` never overwrites; README has a paste-ready block.
+* **Consequences:** No schema change, no new dependency, +2 requests per pair and run.
+  ECB (b) stays an option for an official daily reference rate.
+
+## D-023 Version 0.3.1 *(owner)*
+
+* Feature D-022. Version bumped in `pyproject.toml`, `asset_vwr/__init__.py` and the
+  asset_vwr component of `sbom.cdx.json` (dependencies unchanged).
+
 ---
 
 ## Backlog (not decided)
 * Web-scraper provider (`providers/scraper.py`) — planned by owner.
-* FX assets (type exists).
+* More data providers: Kraken (crypto, keyless, last 720 bars), ECB reference rates,
+  EODHD (paid, covers Vienna/Xetra) — see D-022 context.
 * Candlestick chart + volume panel; overlays (SMA/EMA).
 * Collector daemon mode / systemd timer example.
 * UI-triggered fetch (would revisit D-003).

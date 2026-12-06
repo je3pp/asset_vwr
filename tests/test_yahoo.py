@@ -22,6 +22,18 @@ def test_daily_frame_uses_trading_date_utc_midnight():
     assert bars[0].ts == calendar.timegm((2026, 12, 3, 0, 0, 0))
 
 
+def test_fx_weekend_daily_bar_dropped():
+    """D-022: Yahoo's flat Sunday bar for FX pairs is dropped (daily only)."""
+    idx = pd.DatetimeIndex(["2026-12-04 00:00", "2026-12-06 00:00"]).tz_localize("Europe/London")
+    df = pd.DataFrame({"Open": [0.92, 0.9231], "High": [0.93, 0.9231], "Low": [0.91, 0.9231],
+                       "Close": [0.922, 0.9231], "Volume": [0, 0]}, index=idx)
+    assert len(YahooProvider.frame_to_bars(df, "EURCHF", "1d")) == 2            # stocks: unchanged
+    bars = YahooProvider.frame_to_bars(df, "EURCHF", "1d", skip_weekend=True)
+    assert [b.ts for b in bars] == [calendar.timegm((2026, 12, 4, 0, 0, 0))]
+    idx5 = pd.DatetimeIndex(["2026-12-06 22:00", "2026-12-06 22:05"]).tz_localize("UTC")
+    assert len(YahooProvider.frame_to_bars(_frame(idx5), "EURCHF", "5m", skip_weekend=True)) == 1
+
+
 def test_intraday_frame_epoch():
     idx = pd.DatetimeIndex(["2026-12-04 09:00", "2026-12-04 09:05"]).tz_localize("Europe/Vienna")
     bars = YahooProvider.frame_to_bars(_frame(idx), "EBS.VI", "5m")

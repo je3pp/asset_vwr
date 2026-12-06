@@ -1,7 +1,7 @@
 # asset_vwr
 
-Terminal asset watcher for people who live in the shell. Stocks, ETFs and crypto
-in a two-pane TUI — no browser needed.
+Terminal asset watcher for people who live in the shell. Stocks, ETFs, crypto and
+FX pairs in a two-pane TUI — no browser needed.
 
 ![Graph](docs/financial-assets-viewer1.png)
 ![Table](docs/financial-assets-viewer2.png)
@@ -83,7 +83,7 @@ intervals = ["1d", "5m"]              # daily history + intraday for the 1D/5D c
 
 [[assets]]
 symbol = "EBS.VI"                     # Yahoo symbol (exchange suffix: .VI Vienna, .DE Xetra, ...)
-type = "stock"                        # stock | etf | crypto
+type = "stock"                        # stock | etf | crypto | fx
 provider = "yahoo"
 
 [[assets]]
@@ -91,6 +91,45 @@ symbol = "BTC"
 provider_symbol = "BTC-EUR"           # when the provider's symbol differs from what you want to see
 type = "crypto"
 ```
+
+### FX pairs
+
+FX comes from Yahoo too (ticker `<BASE><QUOTE>=X`); no extra provider or API key.
+The example config contains EURUSD, EURCHF and EURGBP. `asset_vwr --init` never
+overwrites an existing config, so paste the entries into yours:
+
+```toml
+[[assets]]
+symbol = "EURUSD"
+provider_symbol = "EURUSD=X"
+name = "Euro / US Dollar"
+type = "fx"
+currency = "USD"
+provider = "yahoo"
+
+[[assets]]
+symbol = "EURCHF"
+provider_symbol = "EURCHF=X"
+name = "Euro / Swiss Franc"
+type = "fx"
+currency = "CHF"
+provider = "yahoo"
+
+[[assets]]
+symbol = "EURGBP"
+provider_symbol = "EURGBP=X"
+name = "Euro / British Pound"
+type = "fx"
+currency = "GBP"
+provider = "yahoo"
+```
+
+* Price = quote currency per 1 unit of base: EURUSD 1.08 means 1 EUR = 1.08 USD.
+  Rising = the euro gets stronger.
+* FX prices show 4 decimals. Override per asset with `decimals = 2` (e.g. for JPY pairs).
+* Yahoo reports no FX volume, so the Volume column shows `-`.
+* FX trades around the clock on weekdays (about Sun 22:00 to Fri 22:00 UTC). The 1D
+  scope is the current UTC day; on weekends the data age shows Friday's last bar.
 
 Show the locations in use: `asset_vwr --paths`.
 
@@ -119,6 +158,7 @@ Fetch just what you need without spending requests on the whole watch-list:
 asset_vwr-collect -p yahoo             # one provider
 asset_vwr-collect -a BTC               # one asset (config symbol, case-insensitive)
 asset_vwr-collect -a BTC -a EBS.VI     # several assets
+asset_vwr-collect -a EURUSD            # one FX pair (config symbol, not EURUSD=X)
 asset_vwr-collect -p yahoo -a BTC      # both given: both must match
 asset_vwr-collect -a EBS.VI --full     # re-fetch one asset's full history, e.g. after a split
 ```

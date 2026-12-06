@@ -87,6 +87,10 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
         atype = a.get("type", "stock")
         if atype not in ASSET_TYPES:
             raise ConfigError(f"asset {a['symbol']}: type must be one of {ASSET_TYPES}")
+        decimals = a.get("decimals")
+        if decimals is not None and (isinstance(decimals, bool) or not isinstance(decimals, int)
+                                     or not 0 <= decimals <= 10):
+            raise ConfigError(f"asset {a['symbol']}: decimals must be an integer 0..10")
         key = (prov, a["symbol"])
         if key in seen:
             raise ConfigError(f"asset {a['symbol']} configured twice for provider {prov}")
@@ -99,6 +103,7 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
                 name=a.get("name", ""),
                 provider_symbol=a.get("provider_symbol", ""),
                 currency=a.get("currency", ""),
+                decimals=decimals,
             )
         )
 

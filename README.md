@@ -1,17 +1,16 @@
 # asset_vwr
 
-Terminal asset watcher for people who live in the shell. Stocks, ETFs, crypto and
-FX pairs in a two-pane TUI — no browser needed.
+Terminal financial asset viewer for people who live in the shell. Stocks, ETFs, crypto and FX pairs in a TUI.
 
 ![Graph](docs/financial-assets-viewer1.png)
 ![Table](docs/financial-assets-viewer2.png)
 
-Two programs share one SQLite cache:
+Two programs - the viewer and the data collector - share one SQLite cache:
 
 | Program             | Role                                                                  |
 |---------------------|-----------------------------------------------------------------------|
-| `asset_vwr-collect` | One-shot collector. Runs all configured providers sequentially and writes to the cache. Run it from cron. |
-| `asset_vwr`         | The viewer. Reads the cache only; it never contacts a data provider.  |
+| `asset_vwr-collect` | One-shot collector. Runs all configured providers sequentially and writes to the cache. Run it for example from cron, or once before you run the viewer. |
+| `asset_vwr`         | The viewer. Reads the cache.  |
 
 Design rationale for every choice is in [docs/DECISIONS.md](docs/DECISIONS.md).
 How to add a data provider: [docs/PROVIDERS.md](docs/PROVIDERS.md).
@@ -333,4 +332,5 @@ Read [AGENTS.md](AGENTS.md) before changing code (conventions, constraints).
 
 
 SPDX-FileCopyrightText: © 2026 Javor Evstatiev <javor.evstatiev@3pplus.at>
+
 SPDX-License-Identifier: BSD-3-Clause

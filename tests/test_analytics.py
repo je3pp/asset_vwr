@@ -40,3 +40,16 @@ def test_formatting():
     assert an.fmt_num(None) == "-"
     assert an.fmt_age(100, now=130) == "30s"
     assert an.fmt_age(0, now=3 * 86400) == "3d"
+
+
+def test_sort_indices():
+    from asset_vwr.models import Asset
+    assets = [Asset("ccc", "p"), Asset("AAA", "p"), Asset("BBB", "p"), Asset("DDD", "p")]
+    stats = {0: an.Stats(change_pct=1.0), 1: an.Stats(change_pct=-2.0),
+             2: an.Stats(change_pct=1.0), 3: an.Stats()}          # DDD: no data
+    assert an.sort_indices(assets, stats, [3, 2, 1, 0], "config") == [0, 1, 2, 3]
+    assert an.sort_indices(assets, stats, range(4), "alpha") == [1, 2, 0, 3]
+    assert an.sort_indices(assets, stats, range(4), "best") == [0, 2, 1, 3]   # tie: config order
+    assert an.sort_indices(assets, stats, range(4), "worst") == [1, 0, 2, 3]  # no data last
+    assert an.sort_indices(assets, {}, [2, 0], "best") == [0, 2]              # no stats at all
+    assert an.sort_indices(assets, stats, [2, 1], "alpha") == [1, 2]          # subset (filter)

@@ -67,6 +67,7 @@ class ProviderStatus:
     ok: int
     errors: int
     last_error: str
+    symbols: int = 0        # distinct assets touched by that run (< configured = partial run, D-020)
 
 
 class Cache:
@@ -192,8 +193,9 @@ class Cache:
         if not r or r[0] is None:
             return ProviderStatus(provider, None, 0, 0, "")
         run_id, last = r
-        ok, err = self.conn.execute(
-            "SELECT SUM(status='ok'), SUM(status='error') FROM fetch_log WHERE provider=? AND run_id=?",
+        ok, err, nsym = self.conn.execute(
+            "SELECT SUM(status='ok'), SUM(status='error'), COUNT(DISTINCT symbol) "
+            "FROM fetch_log WHERE provider=? AND run_id=?",
             (provider, run_id),
         ).fetchone()
         e = self.conn.execute(
@@ -201,4 +203,4 @@ class Cache:
             "FROM fetch_log WHERE provider=? AND run_id=? AND status='error' ORDER BY id DESC LIMIT 1",
             (provider, run_id),
         ).fetchone()
-        return ProviderStatus(provider, last, ok or 0, err or 0, e[0] if e else "")
+        return ProviderStatus(provider, last, ok or 0, err or 0, e[0] if e else "", nsym or 0)

@@ -47,18 +47,19 @@ it in two panes. See README.md for user docs.
 src/asset_vwr/
   __main__.py          python -m asset_vwr / .pyz entry; "collect" subcommand dispatch
   cli.py               `asset_vwr` command (viewer, --init, --print-config)
-  collector.py         `asset_vwr-collect` (one-shot, flock, exit codes 0/1/2)
+  collector.py         `asset_vwr-collect` (one-shot, flock, exit codes 0/1/2, -p/-a partial runs)
   config.py            TOML -> Config dataclasses + validation
   config.example.toml  shipped example config (package data)
   models.py            Asset, Bar, Quote, ProviderConfig  <- the provider contract
   cache.py             SQLite schema + read/write helpers (WAL)
-  analytics.py         pure functions: period stats, chart series, formatting
+  analytics.py         pure functions: period stats, chart series, list sort, formatting
   paths.py             XDG paths
   providers/
     __init__.py        REGISTRY + lazy loader ("name" or "module:Class")
     base.py            Provider base class, ProviderError
     yahoo.py           yfinance implementation
-  ui/app.py            Textual app (layout, bindings, rendering)
+  ui/app.py            Textual app: top bar, AssetList, DetailPane, InfoScreen ('i' pop-up),
+                       bindings, rendering
 tests/                 pytest; fakeprov.py is a test provider; no network
 docs/DECISIONS.md      decision log (ADR-style)
 docs/PROVIDERS.md      how to write a provider
@@ -74,7 +75,11 @@ docs/PROVIDERS.md      how to write a provider
   `INSERT OR REPLACE` (idempotent, overlap re-fetch is safe).
 * Errors from providers: raise `ProviderError`; the collector logs and continues.
 * UI keys are declared in `AssetVwrApp.BINDINGS`; update the README key table
-  when changing them.
+  when changing them. No priority bindings (D-019): `Tab`/`Shift+Tab` are Textual's
+  focus keys, and the filter Input must receive typed characters (`s`, `i`, space …).
+  Navigation keys exist both on `AssetList` and app-level (delegating), so they work
+  whichever pane has focus.
+* Version lives in `pyproject.toml` and `asset_vwr/__init__.py`; a test keeps them equal.
 * Run `pytest -q` (all tests must pass, no network) on 3.9 and a current Python.
 
 ## Typical tasks
@@ -83,6 +88,9 @@ docs/PROVIDERS.md      how to write a provider
   mocked responses; document options in `config.example.toml` and README.
 * **Add a table column:** `analytics.Stats` + `compute_stats`, then
   `ui/app.py::_render_table`; extend `tests/test_analytics.py`.
+* **Add a sort mode:** `analytics.SORT_MODES` / `SORT_LABELS` + `sort_indices`;
+  config validation picks it up; extend `tests/test_analytics.py::test_sort_indices`.
+* **Add info to the `i` pop-up:** `ui/app.py::_setup_text` (snapshot at open, D-016).
 * **Add a time scope:** `analytics.SCOPES` (ordered narrow → wide; one scope for
   list, table and chart, D-014); handle it in `compute_stats`/`scope_start`.
 * Don't name App attributes after Textual DOM properties (`visible`, `display`,

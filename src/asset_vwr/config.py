@@ -24,6 +24,7 @@ class UIConfig:
     detail_pane: str = "right"         # "right" (default) or "left"
     default_view: str = "table"        # "table" or "chart"
     default_scope: str = "1D"          # shared table/chart/list scope (D-014)
+    default_sort: str = "config"       # asset list order: config | alpha | best | worst (D-017)
     realtime_interval: float = 10.0    # seconds between cache re-reads in real-time mode
 
 
@@ -108,15 +109,18 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
         # default_period / default_horizon: accepted for configs written for 0.1.0
         default_scope=str(u.get("default_scope") or u.get("default_period")
                           or u.get("default_horizon") or "1D"),
+        default_sort=str(u.get("default_sort", "config")),
         realtime_interval=float(u.get("realtime_interval", 10)),
     )
     if ui.detail_pane not in ("left", "right"):
         raise ConfigError("[ui] detail_pane must be 'left' or 'right'")
     if ui.default_view not in ("table", "chart"):
         raise ConfigError("[ui] default_view must be 'table' or 'chart'")
-    from .analytics import SCOPE_KEYS   # local import: analytics imports cache, not config
+    from .analytics import SCOPE_KEYS, SORT_MODES   # local import: analytics imports cache, not config
     if ui.default_scope not in SCOPE_KEYS:
         raise ConfigError(f"[ui] default_scope must be one of {', '.join(SCOPE_KEYS)}")
+    if ui.default_sort not in SORT_MODES:
+        raise ConfigError(f"[ui] default_sort must be one of {', '.join(SORT_MODES)}")
     if ui.realtime_interval < 1:
         raise ConfigError("[ui] realtime_interval must be >= 1 second")
 

@@ -10,6 +10,7 @@
 detail_pane = "right"        # "right" (default) or "left"
 default_view = "table"       # "table" or "chart"
 default_scope = "1D"         # time scope for list, table and chart (+/-): 1D 5D 1M YTD 6M 1Y 5Y MAX
+default_sort = "config"      # asset list order ('s' cycles): config | alpha | best | worst
 realtime_interval = 10       # seconds between cache re-reads when real-time mode ('t') is on
 
 # ---------------------------------------------------------------- providers

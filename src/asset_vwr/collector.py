@@ -1,7 +1,9 @@
 """One-shot collector: fetch all configured providers sequentially into the cache.
 
 Designed for cron (D-002). Exit codes: 0 ok (or skipped: another run active),
-1 at least one fetch failed, 2 configuration / setup error.
+1 at least one fetch failed, 2 configuration / setup error (also: unknown -p / -a name).
+Partial runs (D-020): ``-p NAME`` limits to providers, ``-a SYMBOL`` to assets (config
+symbol, case-insensitive); both given = both must match.
 """
 from __future__ import annotations
 
@@ -33,17 +35,46 @@ def _err(exc: BaseException) -> str:
     return str(exc) if isinstance(exc, ProviderError) else f"{type(exc).__name__}: {exc}"
 
 
-def run(cfg: Config, only: Optional[List[str]] = None, full: bool = False) -> int:
-    """Run one collection pass. Returns number of failed fetches."""
+def check_selection(cfg: Config, providers: Optional[List[str]] = None,
+                    assets: Optional[List[str]] = None) -> None:
+    """Raise ConfigError for -p / -a names that match nothing in the config (D-020)."""
+    for p in providers or []:
+        if p not in cfg.providers:
+            raise ConfigError(f"unknown provider '{p}' (configured: {', '.join(cfg.providers)})")
+    known = {a.symbol.lower() for a in cfg.assets}
+    for s in assets or []:
+        if s.lower() not in known:
+            raise ConfigError(f"unknown asset '{s}' (configured: "
+                              f"{', '.join(a.symbol for a in cfg.assets)})")
+    if providers and assets:
+        want = {s.lower() for s in assets}
+        if not any(a.provider in providers and a.symbol.lower() in want for a in cfg.assets):
+            raise ConfigError(f"no asset {', '.join(assets)} is configured for provider "
+                              f"{', '.join(providers)}")
+
+
+def run(cfg: Config, only: Optional[List[str]] = None, full: bool = False,
+        assets: Optional[List[str]] = None) -> int:
+    """Run one collection pass. Returns number of failed fetches.
+
+    ``only``: provider names to run (None = all). ``assets``: config symbols to fetch,
+    case-insensitive (None = all). A partial run touches nothing else (D-020).
+    """
+    want = {s.lower() for s in assets} if assets else None
     cache = Cache.open_rw(cfg.cache_path)
     run_id = uuid.uuid4().hex[:12]
     failures = 0
     try:
         for pcfg in cfg.providers.values():               # sequential, config order
-            if not pcfg.enabled or (only and pcfg.name not in only):
+            if only and pcfg.name not in only:
                 continue
-            assets = cfg.assets_for(pcfg.name)
-            if not assets:
+            todo = [a for a in cfg.assets_for(pcfg.name)
+                    if want is None or a.symbol.lower() in want]
+            if not todo:
+                continue
+            if not pcfg.enabled:
+                if only or want:      # explicitly asked for, but disabled: say so
+                    log.warning("provider %s is disabled (enabled = false); skipped", pcfg.name)
                 continue
             t0 = time.time()
             try:
@@ -53,9 +84,9 @@ def run(cfg: Config, only: Optional[List[str]] = None, full: bool = False) -> in
                 cache.log_fetch(run_id, pcfg.name, None, None, t0, "error", 0, _err(exc))
                 failures += 1
                 continue
-            log.info("provider %s (%s): %d assets", pcfg.name, pcfg.type, len(assets))
+            log.info("provider %s (%s): %d assets", pcfg.name, pcfg.type, len(todo))
             try:
-                for asset in assets:
+                for asset in todo:
                     got_bars = False
                     for interval in pcfg.intervals:
                         t0 = time.time()
@@ -105,6 +136,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("-c", "--config", help="config file (default: ~/.config/asset_vwr/config.toml)")
     ap.add_argument("-p", "--provider", action="append",
                     help="only run this provider (repeatable)")
+    ap.add_argument("-a", "--asset", action="append", metavar="SYMBOL",
+                    help="only fetch this asset, by config symbol, case-insensitive (repeatable; "
+                         "combined with -p both must match)")
     ap.add_argument("--full", action="store_true",
                     help="ignore cached data and re-fetch the full backfill window")
     ap.add_argument("-v", "--verbose", action="store_true", help="log every fetch")
@@ -117,6 +151,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     try:
         cfg = load_config(args.config)
+        check_selection(cfg, args.provider, args.asset)
     except ConfigError as exc:
         log.error("%s", exc)
         return 2
@@ -129,7 +164,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         except OSError:
             log.warning("another collector run is active (%s); skipping", lock_path)
             return 0
-        failures = run(cfg, only=args.provider, full=args.full)
+        failures = run(cfg, only=args.provider, full=args.full, assets=args.asset)
     if failures:
         log.error("%d fetch(es) failed; see fetch_log in %s", failures, cfg.cache_path)
         return 1

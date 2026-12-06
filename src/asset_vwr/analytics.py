@@ -9,7 +9,7 @@ import calendar
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .cache import Cache
 from .models import DAILY, Asset, Bar, ProviderConfig
@@ -33,6 +33,12 @@ SCOPES = {
 }
 SCOPE_KEYS = list(SCOPES)
 
+# Sort modes of the left asset list, cycled with 's' (D-017).
+# config = order of [[assets]] in the config file; alpha = by symbol (case-insensitive);
+# best / worst = by Chg % of the current scope. Assets without data go last.
+SORT_MODES = ("config", "alpha", "best", "worst")
+SORT_LABELS = {"config": "", "alpha": "A-Z", "best": "best", "worst": "worst"}
+
 
 @dataclass
 class Stats:
@@ -46,6 +52,24 @@ class Stats:
     updated: Optional[int] = None       # UTC epoch of newest data point
     currency: str = ""
     name: str = ""
+
+
+def sort_indices(assets: Sequence[Asset], stats: Dict[int, "Stats"], indices: Iterable[int],
+                 mode: str) -> List[int]:
+    """Order asset indices (into ``assets``) for the list. Ties keep config order."""
+    idx = list(indices)
+    if mode == "alpha":
+        return sorted(idx, key=lambda i: (assets[i].symbol.lower(), i))
+    if mode in ("best", "worst"):
+        sign = -1.0 if mode == "best" else 1.0
+
+        def key(i: int) -> Tuple[bool, float, int]:
+            st = stats.get(i)
+            v = st.change_pct if st else None
+            return (v is None, sign * v if v is not None else 0.0, i)
+
+        return sorted(idx, key=key)
+    return sorted(idx)
 
 
 def _ytd_start(now: Optional[float] = None) -> int:

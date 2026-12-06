@@ -57,3 +57,60 @@ def test_quote_error_keeps_bars_and_continues(tmp_path):
     assert len(c.bars("fake", "BADQUOTE", "1d")) == 41   # ... but bars are stored
     assert c.quote("fake", "OK") is not None             # ... and the next asset ran
     assert "TypeError" in c.provider_status("fake").last_error
+
+
+def _multi(tmp_path, **prov):
+    return parse_config({
+        "general": {"cache_path": str(tmp_path / "c.sqlite")},
+        "providers": {"fake": {"type": "fakeprov:FakeProvider"},
+                      "fake2": dict({"type": "fakeprov:FakeProvider"}, **prov)},
+        "assets": [{"symbol": "BTC", "provider": "fake"},
+                   {"symbol": "AAA", "provider": "fake"},
+                   {"symbol": "BTC", "provider": "fake2"},
+                   {"symbol": "ZZZ", "provider": "fake2"}],
+    })
+
+
+def test_partial_asset(tmp_path):
+    cfg = _multi(tmp_path)
+    fakeprov.CALLS.clear()
+    assert collector.run(cfg, assets=["btc"]) == 0            # case-insensitive, both providers
+    assert [c[:2] for c in fakeprov.CALLS] == [("BTC", "1d"), ("BTC", "5m")] * 2
+    c = Cache.open_ro(cfg.cache_path)
+    assert c.last_ts("fake", "AAA", "1d") is None              # nothing else touched
+    st = c.provider_status("fake")
+    assert st.symbols == 1 and st.ok == 2                      # partial: 1 of 2 assets
+
+
+def test_partial_provider_and_asset(tmp_path):
+    cfg = _multi(tmp_path)
+    fakeprov.CALLS.clear()
+    assert collector.run(cfg, only=["fake2"], assets=["BTC"]) == 0     # AND
+    assert [c[:2] for c in fakeprov.CALLS] == [("BTC", "1d"), ("BTC", "5m")]
+    c = Cache.open_ro(cfg.cache_path)
+    assert c.last_ts("fake", "BTC", "1d") is None and c.last_ts("fake2", "BTC", "1d")
+    fakeprov.CALLS.clear()
+    collector.run(cfg, only=["fake2"], assets=["BTC"], full=True)    # --full with -a
+    assert all(call[2] is None for call in fakeprov.CALLS) and len(fakeprov.CALLS) == 2
+
+
+def test_partial_disabled_provider(tmp_path, caplog):
+    cfg = _multi(tmp_path, enabled=False)
+    fakeprov.CALLS.clear()
+    assert collector.run(cfg, assets=["ZZZ"]) == 0
+    assert fakeprov.CALLS == [] and "disabled" in caplog.text
+
+
+def test_main_selection_errors(tmp_path, cfg):
+    p = tmp_path / "config.toml"
+    p.write_text(f'[general]\ncache_path = "{cfg.cache_path}"\n'
+                 '[providers.fake]\ntype = "fakeprov:FakeProvider"\n'
+                 '[providers.other]\ntype = "fakeprov:FakeProvider"\n'
+                 '[[assets]]\nsymbol = "AAA"\nprovider = "fake"\n')
+    fakeprov.CALLS.clear()
+    assert collector.main(["-c", str(p), "-q", "-a", "aaa"]) == 0
+    assert [c[0] for c in fakeprov.CALLS] == ["AAA", "AAA"]
+    assert collector.main(["-c", str(p), "-q", "-a", "NOPE"]) == 2         # unknown asset
+    assert collector.main(["-c", str(p), "-q", "-p", "nope"]) == 2         # unknown provider
+    assert collector.main(["-c", str(p), "-q", "-p", "other", "-a", "AAA"]) == 2   # no match
+    assert collector.main(["-c", str(p), "-q", "-p", "fake", "-a", "AAA"]) == 0

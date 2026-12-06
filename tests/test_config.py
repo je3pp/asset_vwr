@@ -55,3 +55,21 @@ def test_paths_option(tmp_path, capsys):
     assert main(["-c", str(p), "--paths"]) == 0
     out = capsys.readouterr().out
     assert f"{p}  [exists]" in out and f"{tmp_path}/x.sqlite  [missing]" in out and "x.lock" in out
+
+
+def test_sort_config():
+    base = {"providers": {"y": {}}}
+    assert parse_config(base).ui.default_sort == "config"
+    assert parse_config(dict(base, ui={"default_sort": "worst"})).ui.default_sort == "worst"
+    with pytest.raises(ConfigError):
+        parse_config(dict(base, ui={"default_sort": "random"}))
+
+
+def test_version_consistent():
+    """__version__ and pyproject.toml must not drift apart (0.3.0)."""
+    import re
+    from pathlib import Path
+
+    from asset_vwr import __version__
+    text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text()
+    assert re.search(r'^version = "([^"]+)"', text, re.M).group(1) == __version__

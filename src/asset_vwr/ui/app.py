@@ -1,8 +1,11 @@
 """Textual two-pane viewer. Reads the SQLite cache only; never calls providers (D-003).
 
-Layout:  [ asset list + setup ] [ detail: table | chart ]   (detail_pane = "right")
+Layout:  [ top bar: status ............................ asset_vwr vX.Y.Z ]   (D-018)
+         [ asset list ] [ detail: table | chart ]                          (detail_pane = "right")
+         [ footer: key hints ]
 CSS is inline (not a .tcss file) so the app also runs from a .pyz (D-007).
 One shared time scope drives the list, the table and the chart (D-014).
+Setup / info lives in a pop-up screen opened with 'i' (D-016).
 """
 from __future__ import annotations
 
@@ -13,29 +16,34 @@ from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import (ContentSwitcher, DataTable, Footer, Header, Input, Label, ListItem,
+from textual.screen import ModalScreen
+from textual.widget import Widget
+from textual.widgets import (ContentSwitcher, DataTable, Footer, Input, Label, ListItem,
                              ListView, Static)
 from textual_plotext import PlotextPlot
 
 from .. import __version__
-from ..analytics import (SCOPE_KEYS, Stats, chart_series, compute_stats, fmt_age, fmt_num,
-                         fmt_pct, fmt_ts, fmt_volume)
+from ..analytics import (SCOPE_KEYS, SORT_LABELS, SORT_MODES, Stats, chart_series,
+                         compute_stats, fmt_age, fmt_num, fmt_pct, fmt_ts, fmt_volume,
+                         sort_indices)
 from ..cache import Cache
 from ..config import Config
 from ..models import DAILY, Asset
 
 CSS = """
+#topbar { dock: top; height: 1; background: $panel; }
+#status { width: 1fr; height: 1; padding: 0 1; color: $text-muted; }
+#brand { width: auto; height: 1; padding: 0 1; color: $accent; text-style: bold; }
 #main { height: 1fr; }
 #left { width: 40; min-width: 24; border: round $primary-darken-2; }
 #left:focus-within { border: round $accent; }
-#left-title, #setup-title { text-style: bold; color: $accent; padding: 0 1; }
+#left-title { text-style: bold; color: $accent; padding: 0 1; }
 #filter { display: none; height: 3; margin: 0 1; }
 #filter.visible { display: block; }
 #assets { height: 1fr; min-height: 5; background: transparent; }
 #assets > ListItem { padding: 0 1; }
-#setup-box { height: auto; max-height: 40%; }
-#setup { padding: 0 1; color: $text-muted; }
 #detail { width: 1fr; border: round $primary-darken-2; }
+#detail:focus, #detail:focus-within { border: round $accent; }
 #detail-title { padding: 0 1; height: auto; text-style: bold; }
 #switcher { height: 1fr; }
 #table-view { height: 1fr; }
@@ -43,7 +51,6 @@ CSS = """
 #scopes-title { padding: 1 1 0 1; text-style: bold; color: $accent; }
 #scopes { height: auto; }
 #chart { height: 1fr; }
-#status { height: 1; padding: 0 1; background: $panel; color: $text-muted; }
 """
 
 
@@ -78,21 +85,68 @@ class AssetList(ListView):
             self.index = 0 if where == 0 else n - 1
 
 
+class DetailPane(Vertical):
+    """The right (or left) detail pane. Focusable as a whole, so the command palette's
+    "Maximize" maximizes table or chart (D-019). It has no keys of its own; navigation
+    keys fall through to the app, which moves the asset selection."""
+
+    can_focus = True
+
+
+class InfoScreen(ModalScreen):
+    """Setup / info pop-up ('i'). Shows a snapshot taken when it was opened (D-016)."""
+
+    DEFAULT_CSS = """
+    InfoScreen { align: center middle; }
+    #info-box { width: 80%; max-width: 100; height: auto; max-height: 90%;
+                border: round $accent; background: $surface; padding: 0 1; }
+    #info-title { text-style: bold; color: $accent; }
+    #info-scroll { height: auto; max-height: 70vh; }
+    #info { padding: 0 0 1 0; }
+    #info-hint { color: $text-muted; }
+    """
+    BINDINGS = [Binding("i,escape,q", "close", "Close")]
+
+    def __init__(self, text: str):
+        super().__init__()
+        self.text = text
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="info-box"):
+            yield Label("Setup / Info", id="info-title")
+            yield VerticalScroll(Static(self.text, id="info"), id="info-scroll")
+            yield Label("i / Esc / q: close", id="info-hint")
+
+    def on_mount(self) -> None:
+        self.query_one("#info-scroll", VerticalScroll).focus()
+
+    def action_close(self) -> None:
+        self.dismiss()
+
+
 class AssetVwrApp(App):
     TITLE = "asset_vwr"
     CSS = CSS
+    # No priority bindings: Tab / Shift+Tab are Textual's focus keys (left <-> right pane),
+    # and keys typed into the filter Input reach the Input first (D-019).
     BINDINGS = [
         Binding("q", "quit", "Quit"),
-        Binding("tab", "toggle_view", "Table/Chart", priority=True),
-        Binding("v", "toggle_view", "Table/Chart", show=False),
+        Binding("space", "toggle_view", "Table/Chart"),
         Binding("plus,equals_sign", "scope(1)", "+Scope"),
         Binding("minus", "scope(-1)", "-Scope"),
+        Binding("s", "sort", "Sort"),
+        Binding("i", "info", "Info"),
         Binding("r", "reload", "Refresh"),
         Binding("t", "toggle_realtime", "Real-time"),
         Binding("slash", "filter", "Filter"),
         Binding("escape", "clear_filter", "Clear filter", show=False),
-        Binding("j", "cursor(1)", "Down", show=False),
-        Binding("k", "cursor(-1)", "Up", show=False),
+        # Navigation works whichever pane has focus; AssetList's own bindings win when it has it.
+        Binding("j,down", "cursor(1)", "Down", show=False),
+        Binding("k,up", "cursor(-1)", "Up", show=False),
+        Binding("pagedown", "page(1)", "Page down", show=False),
+        Binding("pageup", "page(-1)", "Page up", show=False),
+        Binding("home", "jump(0)", "First", show=False),
+        Binding("end", "jump(-1)", "Last", show=False),
     ]
 
     def __init__(self, cfg: Config):
@@ -101,26 +155,26 @@ class AssetVwrApp(App):
         self.cache: Optional[Cache] = None
         self.view = cfg.ui.default_view
         self.scope = cfg.ui.default_scope if cfg.ui.default_scope in SCOPE_KEYS else "1D"
+        self.sort_mode = cfg.ui.default_sort if cfg.ui.default_sort in SORT_MODES else "config"
         self.realtime = False
         self.selected = 0                       # index into cfg.assets
         self.filter_text = ""
-        self.shown: List[int] = list(range(len(cfg.assets)))   # cfg.assets indices shown
+        self.shown: List[int] = list(range(len(cfg.assets)))   # cfg.assets indices, list order
         self.stats: Dict[int, Stats] = {}
-        self.labels: Dict[int, Label] = {}
+        self.labels: List[Label] = []           # list row position -> label
         self.last_reload = 0.0
+        self._focus_back: Optional[Widget] = None   # pane to refocus after the filter
 
     # --------------------------------------------------------------- layout
     def compose(self) -> ComposeResult:
-        yield Header()
+        yield Horizontal(Static("", id="status"), Static("", id="brand"), id="topbar")
         left = Vertical(
             Label("", id="left-title"),
             Input(placeholder="filter symbol / name", id="filter"),
             AssetList(*self._list_items(), id="assets"),
-            Label("Setup", id="setup-title"),
-            VerticalScroll(Static("", id="setup"), id="setup-box"),
             id="left",
         )
-        detail = Vertical(
+        detail = DetailPane(
             Static("", id="detail-title"),
             ContentSwitcher(
                 Vertical(
@@ -137,30 +191,29 @@ class AssetVwrApp(App):
         )
         panes = [left, detail] if self.cfg.ui.detail_pane == "right" else [detail, left]
         yield Horizontal(*panes, id="main")
-        yield Static("", id="status")
         yield Footer()
 
     def _list_items(self) -> List[ListItem]:
-        self.labels = {}
+        self.labels = []
         items = []
         for i in self.shown:
             lbl = Label(self.cfg.assets[i].symbol)
-            self.labels[i] = lbl
+            self.labels.append(lbl)
             items.append(ListItem(lbl))
         return items
 
-    def on_mount(self) -> None:
+    async def on_mount(self) -> None:
         self.sub_title = f"v{__version__}"
+        self.query_one("#brand", Static).update(f"asset_vwr v{__version__}")
         ov = self.query_one("#overview", DataTable)
         ov.can_focus = False
         ov.add_columns("Symbol", "Name", "Ccy", "Price", "Chg %", "High", "Low", "Volume", "Upd")
         sc = self.query_one("#scopes", DataTable)
         sc.can_focus = False
         sc.add_columns("Scope", "Ref", "Change", "Chg %", "High", "Low", "Volume")
-        self.query_one("#setup-box", VerticalScroll).can_focus = False
         self.rt_timer = self.set_interval(self.cfg.ui.realtime_interval, self.action_reload, pause=True)
-        self.query_one("#assets", AssetList).focus()
-        self.action_reload()
+        self.query_one("#detail", DetailPane).focus()      # start focus: detail pane (D-019)
+        await self.action_reload()
 
     # ----------------------------------------------------------------- data
     def _open_cache(self) -> None:
@@ -174,7 +227,7 @@ class AssetVwrApp(App):
             return None
         return a[self.selected] if 0 <= self.selected < len(a) else None
 
-    def action_reload(self) -> None:
+    async def action_reload(self) -> None:
         """Re-read the cache (manual 'r' or real-time timer). Never fetches from providers."""
         self._open_cache()
         self.last_reload = time.time()
@@ -186,22 +239,62 @@ class AssetVwrApp(App):
                                                   self.scope)
                 except Exception as exc:  # corrupt/locked db should not kill the UI
                     self.notify(f"{a.symbol}: {exc}", severity="error")
-        self._render_list()
-        self._render_setup()
+        await self._sync_list()       # best/worst order may change with new data
         self._render_detail()
+
+    # ---------------------------------------------------------- list order
+    def _compute_shown(self) -> List[int]:
+        """Filtered (D-015) and sorted (D-017) cfg.assets indices, in list order."""
+        needle = self.filter_text.lower()
+        idx = [
+            i for i, a in enumerate(self.cfg.assets)
+            if not needle or needle in a.symbol.lower() or needle in a.name.lower()
+            or needle in ((self.stats.get(i) or Stats()).name or "").lower()
+        ]
+        return sort_indices(self.cfg.assets, self.stats, idx, self.sort_mode)
+
+    async def _sync_list(self) -> None:
+        """Bring the ListView in line with filter + sort. The selection follows the asset."""
+        new = self._compute_shown()
+        lv = self.query_one("#assets", AssetList)
+        if len(new) != len(self.shown) or len(lv) != len(new):
+            self.shown = new
+            await lv.clear()
+            await lv.extend(self._list_items())
+        else:
+            self.shown = new          # same length: rows are relabelled in place, no flicker
+        if self.shown:
+            if self.selected not in self.shown:
+                self.selected = self.shown[0]
+            pos = self.shown.index(self.selected)
+            if lv.index != pos:
+                lv.index = pos
+        self._render_list()
 
     # --------------------------------------------------------------- render
     def _render_list(self) -> None:
+        sort = SORT_LABELS.get(self.sort_mode, "")
+        s = f" · {sort}" if sort else ""
         f = f"  [dim]/{self.filter_text}[/]" if self.filter_text else ""
         n = f" {len(self.shown)}/{len(self.cfg.assets)}" if self.filter_text else ""
-        self.query_one("#left-title", Label).update(f"Assets · {self.scope}{n}{f}")
-        for i, lbl in self.labels.items():
+        self.query_one("#left-title", Label).update(f"Assets · {self.scope}{s}{n}{f}")
+        for pos, lbl in enumerate(self.labels):
+            if pos >= len(self.shown):
+                break
+            i = self.shown[pos]
             st = self.stats.get(i)
             chg = _color_pct(st.change_pct) if st else "-"
             lbl.update(f"{self.cfg.assets[i].symbol:<11.11} {chg}")
 
-    def _render_setup(self) -> None:
-        lines = []
+    def _setup_text(self) -> str:
+        """Content of the info pop-up: version, paths, providers + last run, asset types."""
+        lines = [f"[b]asset_vwr[/] v{__version__}", ""]
+        cfg_path = str(self.cfg.path) if self.cfg.path else "-"
+        cache_state = "" if self.cfg.cache_path.exists() else "  [dim](missing)[/]"
+        lines.append(f"config  {cfg_path}")
+        lines.append(f"cache   {self.cfg.cache_path}{cache_state}")
+        lines.append("")
+        lines.append("[b]Providers[/]")
         for p in self.cfg.providers.values():
             n = len(self.cfg.assets_for(p.name))
             state = "on" if p.enabled else "[dim]off[/]"
@@ -211,16 +304,21 @@ class AssetVwrApp(App):
                 s = self.cache.provider_status(p.name)
                 if s.last_run:
                     err = f", [red]{s.errors} err[/]" if s.errors else ""
-                    lines.append(f"  last run: {fmt_age(s.last_run)} ago, {s.ok} ok{err}")
+                    part = f" [yellow](partial: {s.symbols}/{n} assets)[/]" if 0 < s.symbols < n else ""
+                    lines.append(f"  last run: {fmt_age(s.last_run)} ago, {s.ok} ok{err}{part}")
                     if s.last_error:
-                        lines.append(f"  [red]{s.last_error[:60]}[/]")
+                        lines.append(f"  [red]{s.last_error[:80]}[/]")
                 else:
                     lines.append("  last run: never")
+            else:
+                lines.append("  last run: never")
+        lines.append("")
         types: Dict[str, int] = {}
         for a in self.cfg.assets:
             types[a.type] = types.get(a.type, 0) + 1
-        lines.append("types: " + ", ".join(f"{k} {v}" for k, v in sorted(types.items())))
-        self.query_one("#setup", Static).update("\n".join(lines))
+        lines.append(f"[b]Assets[/] {len(self.cfg.assets)}: "
+                     + ", ".join(f"{k} {v}" for k, v in sorted(types.items())))
+        return "\n".join(lines)
 
     def _render_detail(self) -> None:
         a = self.asset
@@ -249,14 +347,14 @@ class AssetVwrApp(App):
         st = self.stats.get(self.selected)
         age = fmt_age(st.updated) if st and st.updated else "-"
         self.query_one("#status", Static).update(
-            f"view {self.view} | scope {self.scope} | {rt} | data age {age} | "
+            f"scope {self.scope} | {rt} | data age {age} | "
             f"read {time.strftime('%H:%M:%S', time.localtime(self.last_reload))}"
         )
 
     def _render_table(self) -> None:
         ov = self.query_one("#overview", DataTable)
         ov.clear()
-        for i in self.shown:
+        for i in self.shown:                       # same order as the list (D-017)
             a = self.cfg.assets[i]
             st = self.stats.get(i) or Stats()
             ov.add_row(a.symbol, ((st.name or a.name) or "")[:24], st.currency or a.currency,
@@ -306,20 +404,7 @@ class AssetVwrApp(App):
     # --------------------------------------------------------------- filter
     async def _apply_filter(self, text: str) -> None:
         self.filter_text = text.strip()
-        needle = self.filter_text.lower()
-        self.shown = [
-            i for i, a in enumerate(self.cfg.assets)
-            if not needle or needle in a.symbol.lower() or needle in a.name.lower()
-            or needle in ((self.stats.get(i) or Stats()).name or "").lower()
-        ]
-        lv = self.query_one("#assets", AssetList)
-        await lv.clear()
-        await lv.extend(self._list_items())
-        if self.shown:
-            if self.selected not in self.shown:
-                self.selected = self.shown[0]
-            lv.index = self.shown.index(self.selected)
-        self._render_list()
+        await self._sync_list()
         self._render_detail()
 
     @on(Input.Changed, "#filter")
@@ -328,10 +413,19 @@ class AssetVwrApp(App):
 
     @on(Input.Submitted, "#filter")
     def _filter_submitted(self) -> None:
-        self.query_one("#assets", AssetList).focus()
+        self._restore_focus()
+
+    def _restore_focus(self) -> None:
+        """Back to the pane that had focus before '/' (default: the detail pane)."""
+        w = self._focus_back
+        if w is None or not w.is_attached:
+            w = self.query_one("#detail", DetailPane)
+        w.focus()
 
     def action_filter(self) -> None:
         inp = self.query_one("#filter", Input)
+        if not isinstance(self.focused, Input):
+            self._focus_back = self.focused
         inp.add_class("visible")
         inp.focus()
 
@@ -342,7 +436,7 @@ class AssetVwrApp(App):
         inp.value = ""
         inp.remove_class("visible")
         await self._apply_filter("")
-        self.query_one("#assets", AssetList).focus()
+        self._restore_focus()
 
     # -------------------------------------------------------------- actions
     def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
@@ -357,11 +451,11 @@ class AssetVwrApp(App):
         lv = self.query_one("#assets", AssetList)
         lv.action_cursor_down() if step > 0 else lv.action_cursor_up()
 
-    def check_action(self, action: str, parameters: tuple) -> Optional[bool]:
-        # Tab is a priority binding; don't toggle the view while typing a filter.
-        if action == "toggle_view" and isinstance(self.focused, Input):
-            return False
-        return True
+    def action_page(self, direction: int) -> None:
+        self.query_one("#assets", AssetList).action_page(direction)
+
+    def action_jump(self, where: int) -> None:
+        self.query_one("#assets", AssetList).action_jump(where)
 
     def action_toggle_view(self) -> None:
         self.view = "chart" if self.view == "table" else "table"
@@ -369,19 +463,30 @@ class AssetVwrApp(App):
             "chart" if self.view == "chart" else "table-view")
         self._render_detail()
 
-    def action_scope(self, step: int) -> None:
+    async def action_scope(self, step: int) -> None:
         """'+' widens, '-' narrows the shared scope (list, table and chart)."""
         i = SCOPE_KEYS.index(self.scope)
         new = SCOPE_KEYS[max(0, min(len(SCOPE_KEYS) - 1, i + step))]
         if new != self.scope:
             self.scope = new
-            self.action_reload()
+            await self.action_reload()
+
+    async def action_sort(self) -> None:
+        """'s' cycles the list order: config -> A-Z -> best -> worst -> config (D-017)."""
+        self.sort_mode = SORT_MODES[(SORT_MODES.index(self.sort_mode) + 1) % len(SORT_MODES)]
+        await self._sync_list()
+        self._render_detail()
+
+    def action_info(self) -> None:
+        """'i' opens the setup / info pop-up (D-016)."""
+        self._open_cache()
+        self.push_screen(InfoScreen(self._setup_text()))
 
     def action_toggle_realtime(self) -> None:
         self.realtime = not self.realtime
         if self.realtime:
             self.rt_timer.resume()
-            self.action_reload()
+            self.call_later(self.action_reload)
         else:
             self.rt_timer.pause()
         self._render_status()

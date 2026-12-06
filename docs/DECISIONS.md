@@ -138,7 +138,9 @@ choices made by the implementing agent within those constraints.
   asset types, paths) plus last collector run status per provider.
   Wide **detail pane, right by default** (`ui.detail_pane = "left"` swaps).
   Detail toggles between **table** and **chart** (`Tab`/`v`).
-* *Superseded in part by D-014 (one shared scope instead of separate period/horizon).*
+* *Superseded in part by D-014 (one shared scope instead of separate period/horizon),
+  D-016 (Setup moved to a pop-up), D-018 (status bar merged into the top bar) and
+  D-019 (key bindings, focus).*
 * **Table** *(owner: "good overview", togglable scope = period)*: overview of
   all assets for the selected period (Price, Chg %, High, Low, Volume, data age)
   plus a per-period breakdown (1D/1W/1M/YTD/1Y) of the selected asset.
@@ -184,6 +186,9 @@ choices made by the implementing agent within those constraints.
 
 ## D-015 Long lists, setup panel, paths *(owner + agent)* — 0.2.0
 
+* *Superseded in part by D-016 (setup panel → pop-up, paths shown again) and
+  D-019 (Tab is no longer a priority binding; `v` removed).*
+
 * List: `PgUp`/`PgDn`/`Home`/`End` move the selection (Textual's ListView only
   scrolls on those keys, so `ui.app.AssetList` overrides them). `/` opens a filter
   (substring on symbol, configured name, provider name); `Enter` returns to the
@@ -198,14 +203,95 @@ choices made by the implementing agent within those constraints.
   `ProviderError`, so the yfinance 1.8 Timestamp bug would have aborted the run).
   Quote failures are logged with `interval = 'quote'`.
 
+## D-016 Setup moves to an info pop-up on `i` *(owner; details: agent defaults accepted)* — 0.3.0
+
+* **Context:** The Setup section took space from the asset list in the narrow pane.
+* **Decision:** Setup is shown in a Textual `ModalScreen` (`ui.app.InfoScreen`), opened
+  with `i`, closed with `i`, `Esc` or `q` (`q` closes, it does not quit). The left
+  pane now holds only the title, the filter and the asset list.
+* **Content:** version, config and cache paths (now there is room; D-015 had removed
+  them for space), per provider: type, on/off, asset count, intervals, last run
+  (with a *partial* marker, D-020) and last error; asset count per type.
+* **Snapshot:** the text is built when the pop-up opens; real-time reloads do not
+  update it (reopen to refresh).
+* **Consequences:** Modal screens cut the binding chain, so main-screen keys are
+  inactive while it is open. `ModalScreen` is part of Textual — no new dependency;
+  its CSS is inline (`.pyz`-safe, D-007).
+
+## D-017 Sortable asset list on `s` *(owner; details: agent defaults accepted)* — 0.3.0
+
+* **Decision:** `s` cycles `config → alpha → best → worst → config`
+  (`analytics.SORT_MODES`, pure function `analytics.sort_indices`).
+  * `config`: order of `[[assets]]`; `alpha`: by symbol, case-insensitive (what the
+    list shows); `best`/`worst`: by Chg % of the **current scope** (the number shown
+    in the list), so `+`/`-` re-sorts. Assets without data go last; ties keep
+    config order. No Z–A mode.
+* The selection follows the asset, not the row. Filter decides *which*, sort decides
+  the *order*. The overview table uses the list order. The list title shows the mode
+  (`Assets · 1M · best`; nothing for `config`).
+* In best/worst mode every reload (incl. real-time) re-sorts. Rows are relabelled in
+  place when the count is unchanged (no ListView rebuild, no flicker).
+* **Config:** `[ui] default_sort = "config" | "alpha" | "best" | "worst"`.
+
+## D-018 Single top bar *(owner)* — 0.3.0
+
+* **Context:** Textual's `Header` (title + version) and a separate status line above
+  the footer used two rows.
+* **Decision:** One docked 1-row top bar: status on the left (`scope | RT | data age |
+  read time`), `asset_vwr vX.Y.Z` on the right (`width: auto`, so the status is
+  truncated first on narrow terminals). No `Header`, no bottom status line. The
+  `view table|chart` item was dropped (visible anyway). No clock. The footer with key
+  hints stays; `#detail-title` stays.
+* **Consequences:** The panes gain at least one row. `App.TITLE`/`sub_title` are still
+  set (palette, screenshots).
+
+## D-019 Key bindings and focus *(owner)* — 0.3.0
+
+* **Context:** `Tab` toggled table/chart as a priority binding and only the asset list
+  could take focus, so palette commands that act on the focused widget (Maximize)
+  could not reach the detail pane.
+* **Decision:**
+  * `Space` toggles table ↔ chart. `v` was removed (owner).
+  * `Tab` / `Shift+Tab` are Textual's default focus keys (left ↔ right pane). No
+    priority bindings remain, so keys typed into the filter reach the Input first.
+  * The detail pane (`ui.app.DetailPane`) is focusable as a whole and has the focus at
+    start-up (owner). Palette *Maximize* maximizes it; `Esc` restores (Textual's
+    `ESCAPE_TO_MINIMIZE` handles that before the app's `Esc` = clear filter).
+  * Navigation keys (`↑↓ jk PgUp PgDn Home End`) are also app-level bindings that
+    delegate to the asset list, so they move the selection whichever pane has focus.
+    The overview table's cursor follows the selection (one-way; the table itself is
+    not focusable).
+  * After the filter (`Enter` / `Esc`), focus returns to the pane that had it before `/`.
+* No dedicated maximize key and no `[ui] default_focus` option (keep it simple).
+
+## D-020 Partial collector runs *(owner; details: agent defaults accepted)* — 0.3.0
+
+* **Context:** Refresh one provider or one asset without spending requests on the
+  whole watch-list. `-p NAME` existed already.
+* **Decision:** `asset_vwr-collect -a SYMBOL` (repeatable). Matches the config
+  `symbol`, case-insensitive (not `provider_symbol`). With `-p`, both must match
+  (AND). A symbol configured for two providers is fetched from both. Works with
+  `--full` (one asset's history after a split). No interval filter.
+* Unknown `-p` / `-a` names, or a `-p` + `-a` combination that matches nothing, exit
+  with code 2 and list the valid names (before: an unknown `-p` silently did nothing).
+* Disabled providers stay skipped; when explicitly selected, a warning is logged.
+* **Partial marker:** `Cache.provider_status()` also returns the number of distinct
+  symbols of the provider's last run. The info pop-up shows *partial: n/m assets*
+  when `0 < n < m`. No schema change (no `SCHEMA_VERSION` bump).
+
+## D-021 Version 0.3.0 *(owner)*
+
+* Features D-016 … D-020. The version is a literal in `pyproject.toml` and
+  `asset_vwr/__init__.py`; `tests/test_config.py::test_version_consistent` keeps them in
+  sync. Not read via `importlib.metadata`, because the `.pyz` build deletes the
+  `*.dist-info` directories.
+* `sbom.cdx.json`: the asset_vwr component was updated to 0.3.0 by hand
+  (dependencies unchanged). Regenerate it with `cyclonedx-py environment` when
+  dependencies change.
+
 ---
 
 ## Backlog (not decided)
-* Move Setup information away from left pane, maybe make it a separate info window, opened with a key ("i"?).
-* Change sort order of assets (left pane) by key ("s"?): alphabetical, no sort (as defined in config file), best , worst performers.
-* Collector: option to run only one provider, or only one specific asset.
-* Rethink usage of top bar, it wastes screen real estate.
-* Rethink keybindings, avoid conflicts with palette (currently cannot focus a pane to maximize). Maybe use "space" instead of tab for switching chart/table view, use "tab" to focus left or right pane?
 * Web-scraper provider (`providers/scraper.py`) — planned by owner.
 * FX assets (type exists).
 * Candlestick chart + volume panel; overlays (SMA/EMA).

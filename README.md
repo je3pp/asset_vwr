@@ -105,10 +105,29 @@ asset_vwr-collect -v                  # first run backfills (10 y daily, ~60 d o
 asset_vwr-collect                     # later runs fetch only new data
 ```
 
-Options: `-p NAME` only one provider (repeatable), `--full` re-fetch the whole
-backfill window (e.g. after a stock split), `-v` verbose, `-q` errors only.
+Options: `-p NAME` only this provider (repeatable), `-a SYMBOL` only this asset
+(repeatable), `--full` re-fetch the whole backfill window (e.g. after a stock
+split), `-v` verbose, `-q` errors only.
 Exit codes: `0` ok (also when skipped because another run holds the lock),
-`1` at least one fetch failed, `2` config error.
+`1` at least one fetch failed, `2` config error (also an unknown `-p` / `-a` name).
+
+### Partial runs
+
+Fetch just what you need without spending requests on the whole watch-list:
+
+```bash
+asset_vwr-collect -p yahoo             # one provider
+asset_vwr-collect -a BTC               # one asset (config symbol, case-insensitive)
+asset_vwr-collect -a BTC -a EBS.VI     # several assets
+asset_vwr-collect -p yahoo -a BTC      # both given: both must match
+asset_vwr-collect -a EBS.VI --full     # re-fetch one asset's full history, e.g. after a split
+```
+
+`-a` matches the `symbol` from the config (`BTC`), not `provider_symbol`
+(`BTC-EUR`). If the same symbol is configured for two providers, `-a` fetches
+it from both; add `-p` to pick one. Disabled providers (`enabled = false`) stay
+skipped, with a warning. The info pop-up (`i`) marks a provider's last run as
+*partial* when it touched only some of its assets.
 
 ### cron
 
@@ -130,26 +149,43 @@ asset_vwr
 
 | Key            | Action                                                          |
 |----------------|-----------------------------------------------------------------|
-| `↑` `↓` / `k` `j` | select asset                                                 |
+| `↑` `↓` / `k` `j` | select asset (works whichever pane has focus)                |
 | `PgUp` `PgDn`  | move the selection one page                                     |
 | `Home` `End`   | first / last asset                                              |
-| `/`            | filter the list by symbol or name; `Enter` back to the list, `Esc` clears |
-| `Tab` / `v`    | toggle detail view: table ↔ chart                               |
+| `Space`        | toggle detail view: table ↔ chart                               |
+| `Tab` / `Shift+Tab` | move focus between the left and the right pane             |
 | `+` / `-`      | widen / narrow the time scope: 1D 5D 1M YTD 6M 1Y 5Y MAX        |
+| `s`            | sort the list: config order → A–Z → best → worst → config order |
+| `/`            | filter the list by symbol or name; `Enter` back, `Esc` clears   |
+| `i`            | setup / info pop-up (`i`, `Esc` or `q` closes it)               |
 | `r`            | refresh (re-read the cache)                                     |
 | `t`            | toggle real-time mode (re-read the cache every `realtime_interval` s) |
-| `Ctrl+P`       | Textual command palette (theme, keys, screenshot, quit)         |
+| `Ctrl+P`       | Textual command palette (theme, maximize pane, keys, screenshot, quit) |
+| `Esc`          | restore a maximized pane                                        |
 | `q`            | quit                                                            |
 
 One **time scope** applies everywhere: the % next to each asset in the list,
 the overview table, and the chart all use it, and it stays when you switch
 between table and chart. The list title shows it (`Assets · 1M`).
 
+**Sorting** (`s`): *best* / *worst* sort by the Chg % of the current scope, so
+changing the scope re-sorts; assets without data go last. The selection stays
+on the same asset, the overview table uses the same order, and the filter and
+the sort combine. The list title shows the mode (`Assets · 1M · best`).
+Start-up order: `[ui] default_sort`.
+
+**Focus:** the right (detail) pane has the focus at start-up; `Tab` switches
+panes. The focused pane has the highlighted border, and the command palette's
+*Maximize* (`Ctrl+P`) maximizes it — `Esc` restores.
+
+The **top bar** shows scope, real-time state, data age and the time of the last
+cache read on the left, and the program version on the right.
+
 "Refresh" and "real-time" only re-read the cache. Data is as fresh as the last
-collector run — the status bar shows the data age. The left pane's *Setup*
-section shows what is configured (providers, intervals, asset types, paths) and
-the result of the last collector run per provider (it scrolls if it gets long).
-File locations are not shown there; use `asset_vwr --paths`.
+collector run — the top bar shows the data age. The **info pop-up** (`i`) shows
+the version, config and cache paths, what is configured (providers, intervals,
+asset types) and the result of the last collector run per provider; it scrolls
+if it gets long. `asset_vwr --paths` prints the paths, too.
 
 ## 6. Portable `.pyz` executable
 

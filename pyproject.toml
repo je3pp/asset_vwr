@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "asset_vwr"
-version = "0.2.0"
+version = "0.3.0"
 description = "Terminal asset watcher: two-pane TUI over a local SQLite cache, filled by a cron-able collector."
 readme = "README.md"
 license = { text = "BSD-3-Clause" }

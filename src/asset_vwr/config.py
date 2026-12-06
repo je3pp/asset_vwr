@@ -12,6 +12,7 @@ else:  # pragma: no cover - exercised on 3.9/3.10
     import tomli as tomllib
 
 from .models import ASSET_TYPES, DAILY, Asset, ProviderConfig
+from .news import DEFAULT_NEWS_QUERY, DEFAULT_NEWS_URL, check_query_template
 from .paths import default_cache_path, default_config_path
 
 
@@ -26,6 +27,8 @@ class UIConfig:
     default_scope: str = "1D"          # shared table/chart/list scope (D-014)
     default_sort: str = "config"       # asset list order: config | alpha | best | worst (D-017)
     realtime_interval: float = 10.0    # seconds between cache re-reads in real-time mode
+    news_url: str = DEFAULT_NEWS_URL       # 'n' search URL, must contain {query} (D-024)
+    news_query: str = DEFAULT_NEWS_QUERY   # 'n' search text: {name} {symbol} {provider_symbol} {type}
 
 
 @dataclass
@@ -116,6 +119,8 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
                           or u.get("default_horizon") or "1D"),
         default_sort=str(u.get("default_sort", "config")),
         realtime_interval=float(u.get("realtime_interval", 10)),
+        news_url=str(u.get("news_url", UIConfig.news_url)),
+        news_query=str(u.get("news_query", UIConfig.news_query)),
     )
     if ui.detail_pane not in ("left", "right"):
         raise ConfigError("[ui] detail_pane must be 'left' or 'right'")
@@ -126,6 +131,13 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
         raise ConfigError(f"[ui] default_scope must be one of {', '.join(SCOPE_KEYS)}")
     if ui.default_sort not in SORT_MODES:
         raise ConfigError(f"[ui] default_sort must be one of {', '.join(SORT_MODES)}")
+    if "{query}" not in ui.news_url:
+        raise ConfigError("[ui] news_url must contain {query}")
+    if not ui.news_url.startswith(("https://", "http://")):
+        raise ConfigError("[ui] news_url must start with https:// or http://")
+    err = check_query_template(ui.news_query)
+    if err:
+        raise ConfigError(f"[ui] news_query: {err}")
     if ui.realtime_interval < 1:
         raise ConfigError("[ui] realtime_interval must be >= 1 second")
 

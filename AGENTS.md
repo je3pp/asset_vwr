@@ -91,6 +91,11 @@ docs/PROVIDERS.md      how to write a provider
 * **Add a sort mode:** `analytics.SORT_MODES` / `SORT_LABELS` + `sort_indices`;
   config validation picks it up; extend `tests/test_analytics.py::test_sort_indices`.
 * **Add info to the `i` pop-up:** `ui/app.py::_setup_text` (snapshot at open, D-016).
+  The copyright line comes from `asset_vwr/__init__.py` (`__author__`, `__email__`,
+  `__copyright_year__`); `tests/test_config.py` keeps `__copyright__` equal to LICENSE (D-025).
+* **News key `n`** (D-024): pure helpers in `news.py` (query/URL building, desktop
+  detection); `ui/app.py::action_news` opens the browser or `NoBrowserScreen`. Tests must
+  monkeypatch `news.has_desktop` / `news.open_in_browser` — never start a real browser.
 * **Add a time scope:** `analytics.SCOPES` (ordered narrow → wide; one scope for
   list, table and chart, D-014); handle it in `compute_stats`/`scope_start`.
 * Don't name App attributes after Textual DOM properties (`visible`, `display`,

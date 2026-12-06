@@ -198,6 +198,7 @@ asset_vwr
 | `s`            | sort the list: config order → A–Z → best → worst → config order |
 | `/`            | filter the list by symbol or name; `Enter` back, `Esc` clears   |
 | `i`            | setup / info pop-up (`i`, `Esc` or `q` closes it)               |
+| `n`            | news: web search for the selected asset in your browser (see below) |
 | `r`            | refresh (re-read the cache)                                     |
 | `t`            | toggle real-time mode (re-read the cache every `realtime_interval` s) |
 | `Ctrl+P`       | Textual command palette (theme, maximize pane, keys, screenshot, quit) |
@@ -223,9 +224,44 @@ cache read on the left, and the program version on the right.
 
 "Refresh" and "real-time" only re-read the cache. Data is as fresh as the last
 collector run — the top bar shows the data age. The **info pop-up** (`i`) shows
-the version, config and cache paths, what is configured (providers, intervals,
+the version and copyright, the config and cache paths, what is configured (providers, intervals,
 asset types) and the result of the last collector run per provider; it scrolls
 if it gets long. `asset_vwr --paths` prints the paths, too.
+
+### News (`n`)
+
+`n` opens a web search for the selected asset in your default browser, e.g.
+`Erste Group EBS.VI news current price` on Google. The viewer itself still
+sends nothing over the network; only your browser does. Configure it in `[ui]`:
+
+```toml
+news_url   = "https://www.google.com/search?q={query}"   # default; must contain {query}
+news_query = "{name} {symbol} news current price"         # {name} {symbol} {provider_symbol} {type}
+# e.g. news_url = "https://duckduckgo.com/?q={query}"
+```
+
+`{name}` is the config `name`, else the name from the provider; it is left out
+if empty or equal to the symbol.
+
+| Where                     | What happens                                                |
+|---------------------------|-------------------------------------------------------------|
+| Windows, macOS            | opens the default browser                                   |
+| Linux desktop (`$DISPLAY` or `$WAYLAND_DISPLAY` set) | opens the default browser (`xdg-open`) |
+| Linux with `$BROWSER` set, no desktop (or WSL) | runs `$BROWSER` (arguments and `%s` allowed); the TUI is suspended while it runs, so console browsers (lynx, w3m) work too |
+| SSH / no desktop / no browser found | pop-up *No browser configured* with the URL to copy & paste |
+
+In the pop-up, the URL is also copied to the clipboard via OSC 52 (works in many
+terminals, also over SSH, e.g. kitty, WezTerm, Windows Terminal; tmux needs
+`set -g set-clipboard on`). If it doesn't, select the URL with the mouse
+(Shift+drag in most terminals).
+
+**WSL:** WSL counts as Linux. Without WSLg there is no `$DISPLAY`, so `n` shows the
+pop-up. To open your Windows default browser instead, set
+`export BROWSER=explorer.exe` (in `~/.bashrc`); `explorer.exe` is part of Windows.
+With WSLg, `$DISPLAY` is set and `xdg-open` needs a Linux browser inside WSL;
+setting `BROWSER=explorer.exe` uses the Windows browser there, too.
+(`wslview` from wslu would also work, but wslu is GPL-3.0 and its repository is
+archived since 2025-03-01, so it is not recommended here.)
 
 ## 6. Portable `.pyz` executable
 

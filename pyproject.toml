@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "asset_vwr"
-version = "0.3.1"
+version = "0.3.2"
 description = "Terminal asset watcher: two-pane TUI over a local SQLite cache, filled by a cron-able collector."
 readme = "README.md"
 license = { text = "BSD-3-Clause" }
 requires-python = ">=3.9"
-authors = [{ name = "asset_vwr contributors" }]
+authors = [{ name = "Javor Evstatiev", email = "javor.evstatiev@3pplus.at" }]
 classifiers = [
     "Environment :: Console :: Curses",
     "License :: OSI Approved :: BSD License",

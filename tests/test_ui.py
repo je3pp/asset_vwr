@@ -5,7 +5,7 @@ from textual.widgets import Header, Input
 
 from asset_vwr import __version__, collector
 from asset_vwr.config import parse_config
-from asset_vwr.ui.app import AssetList, AssetVwrApp, DetailPane, InfoScreen
+from asset_vwr.ui.app import AssetList, AssetVwrApp, DetailPane, InfoScreen, NoBrowserScreen
 
 
 def _run(app, script):
@@ -117,6 +117,7 @@ def test_info_screen(cfg):
         assert "fake" in text and "intervals" in text and __version__ in text
         assert str(cfg.cache_path) in text                             # paths shown (D-016)
         assert "partial: 1/3" in text                                  # D-020
+        assert "© 2026 Javor Evstatiev <javor.evstatiev@3pplus.at> · BSD-3-Clause" in text  # D-025
         await pilot.press("plus", "s")                                 # main keys inactive
         assert app.scope == "1D" and app.sort_mode == "config"
         await pilot.press("escape")
@@ -246,3 +247,57 @@ def test_without_cache(cfg):
         assert "last run: never" in app.screen.text and "(missing)" in app.screen.text
 
     _run(app, script)
+
+
+def test_news_key_opens_browser(cfg, monkeypatch):
+    """D-024: 'n' opens the search URL when a desktop is available."""
+    from asset_vwr import news
+    collector.run(cfg)
+    opened = []
+    monkeypatch.setattr(news, "has_desktop", lambda *a: True)
+    monkeypatch.setattr(news, "needs_suspend", lambda *a: False)
+    monkeypatch.setattr(news, "open_in_browser", lambda url: opened.append(url) or True)
+    app = AssetVwrApp(cfg)
+
+    async def script(pilot):
+        await pilot.press("n")
+        await pilot.pause()
+        assert not isinstance(app.screen, NoBrowserScreen)
+        a = cfg.assets[0]
+        assert len(opened) == 1 and opened[0].startswith("https://www.google.com/search?q=")
+        assert a.symbol.replace(".", "") in opened[0].replace(".", "")
+        assert opened[0].endswith("news+current+price")
+
+    _run(app, script)
+
+
+def test_news_key_without_browser(cfg, monkeypatch):
+    """D-024: no desktop -> pop-up with the URL to copy; nothing is opened."""
+    from asset_vwr import news
+    collector.run(cfg)
+    opened = []
+    monkeypatch.setattr(news, "has_desktop", lambda *a: False)
+    monkeypatch.setattr(news, "open_in_browser", lambda url: opened.append(url) or True)
+    app = AssetVwrApp(cfg)
+
+    async def script(pilot):
+        await pilot.press("n")
+        await pilot.pause()
+        assert isinstance(app.screen, NoBrowserScreen) and not opened
+        assert app.screen.url == app.news_url() and app.screen.url in app.screen.text
+        assert "No browser configured" == NoBrowserScreen.TITLE
+        await pilot.press("q")                                         # closes, does not quit
+        await pilot.pause()
+        assert not isinstance(app.screen, NoBrowserScreen) and app.is_running
+        # browser reported failure -> same pop-up
+        monkeypatch.setattr(news, "has_desktop", lambda *a: True)
+        monkeypatch.setattr(news, "open_in_browser", lambda url: False)
+        await pilot.press("n")
+        await pilot.pause()
+        assert isinstance(app.screen, NoBrowserScreen)
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not isinstance(app.screen, NoBrowserScreen)
+
+    _run(app, script)
+

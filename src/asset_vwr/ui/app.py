@@ -22,7 +22,13 @@ from textual.widgets import (ContentSwitcher, DataTable, Footer, Input, Label, L
                              ListView, Static)
 from textual_plotext import PlotextPlot
 
-from .. import __version__
+try:                                   # Textual >= 2 has its own content markup
+    from textual.markup import escape
+except ImportError:                    # pragma: no cover - Textual 1.x renders Rich markup
+    from rich.markup import escape
+
+from .. import __author__, __copyright_year__, __email__, __license__, __version__
+from .. import news
 from ..analytics import (SCOPE_KEYS, SORT_LABELS, SORT_MODES, Stats, chart_series,
                          compute_stats, fmt_age, fmt_num, fmt_pct, fmt_ts, fmt_volume,
                          has_volume, price_digits, sort_indices)
@@ -106,6 +112,8 @@ class InfoScreen(ModalScreen):
     #info-hint { color: $text-muted; }
     """
     BINDINGS = [Binding("i,escape,q", "close", "Close")]
+    TITLE = "Setup / Info"
+    HINT = "i / Esc / q: close"
 
     def __init__(self, text: str):
         super().__init__()
@@ -113,15 +121,33 @@ class InfoScreen(ModalScreen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="info-box"):
-            yield Label("Setup / Info", id="info-title")
+            yield Label(self.TITLE, id="info-title")
             yield VerticalScroll(Static(self.text, id="info"), id="info-scroll")
-            yield Label("i / Esc / q: close", id="info-hint")
+            yield Label(self.HINT, id="info-hint")
 
     def on_mount(self) -> None:
         self.query_one("#info-scroll", VerticalScroll).focus()
 
     def action_close(self) -> None:
         self.dismiss()
+
+
+class NoBrowserScreen(InfoScreen):
+    """Shown by 'n' when no browser can be opened (no desktop session, D-024).
+    The URL is plain, selectable text for copy & paste."""
+
+    BINDINGS = [Binding("escape,enter,q,n", "close", "Close")]
+    TITLE = "No browser configured"
+    HINT = "Esc / Enter / q: close"
+
+    def __init__(self, url: str, copied: bool = True):
+        self.url = url
+        note = " (also copied to the clipboard, if your terminal supports it)" if copied else ""
+        text = (f"Search URL{note}:\n\n{escape(url)}\n\n"
+                "[dim]Select the URL with the mouse (Shift+drag in most terminals) to copy it.\n"
+                "To open a browser instead: run in a desktop session, or set $BROWSER\n"
+                "(WSL: BROWSER=explorer.exe). See README, 'News'.[/]")
+        super().__init__(text)
 
 
 class AssetVwrApp(App):
@@ -136,6 +162,7 @@ class AssetVwrApp(App):
         Binding("minus", "scope(-1)", "-Scope"),
         Binding("s", "sort", "Sort"),
         Binding("i", "info", "Info"),
+        Binding("n", "news", "News"),
         Binding("r", "reload", "Refresh"),
         Binding("t", "toggle_realtime", "Real-time"),
         Binding("slash", "filter", "Filter"),
@@ -288,7 +315,8 @@ class AssetVwrApp(App):
 
     def _setup_text(self) -> str:
         """Content of the info pop-up: version, paths, providers + last run, asset types."""
-        lines = [f"[b]asset_vwr[/] v{__version__}", ""]
+        lines = [f"[b]asset_vwr[/] v{__version__}",
+                 f"[dim]© {__copyright_year__} {__author__} <{__email__}> · {__license__}[/]", ""]
         cfg_path = str(self.cfg.path) if self.cfg.path else "-"
         cache_state = "" if self.cfg.cache_path.exists() else "  [dim](missing)[/]"
         lines.append(f"config  {cfg_path}")
@@ -485,6 +513,42 @@ class AssetVwrApp(App):
         """'i' opens the setup / info pop-up (D-016)."""
         self._open_cache()
         self.push_screen(InfoScreen(self._setup_text()))
+
+    def news_url(self) -> Optional[str]:
+        """Search URL for the selected asset (D-024), or None if nothing is selected."""
+        a = self.asset
+        if a is None:
+            return None
+        st = self.stats.get(self.selected)
+        name = a.name or (st.name if st else "")
+        query = news.build_query(a, name, self.cfg.ui.news_query)
+        return news.build_url(query, self.cfg.ui.news_url)
+
+    def action_news(self) -> None:
+        """'n': open a news search for the selected asset in the browser (D-024)."""
+        url = self.news_url()
+        if url is None:
+            self.notify("No asset selected.", severity="warning")
+            return
+        opened = False
+        if news.has_desktop():
+            if news.needs_suspend():          # $BROWSER: maybe a console browser, or WSL
+                try:
+                    with self.suspend():
+                        opened = news.run_browser_env(url)
+                except Exception:             # suspend not supported (e.g. headless)
+                    opened = news.run_browser_env(url)
+            else:
+                opened = news.open_in_browser(url)
+        if opened:
+            self.notify("Opened news search in the browser.", timeout=3)
+            return
+        try:
+            self.copy_to_clipboard(url)       # OSC 52; silently ignored by some terminals
+            copied = True
+        except Exception:
+            copied = False
+        self.push_screen(NoBrowserScreen(url, copied))
 
     def action_toggle_realtime(self) -> None:
         self.realtime = not self.realtime

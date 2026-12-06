@@ -12,6 +12,9 @@ default_view = "table"       # "table" or "chart"
 default_scope = "1D"         # time scope for list, table and chart (+/-): 1D 5D 1M YTD 6M 1Y 5Y MAX
 default_sort = "config"      # asset list order ('s' cycles): config | alpha | best | worst
 realtime_interval = 10       # seconds between cache re-reads when real-time mode ('t') is on
+# 'n' opens a web search for the selected asset in the browser (no desktop: shows the URL).
+# news_url   = "https://www.google.com/search?q={query}"   # default; must contain {query}
+# news_query = "{name} {symbol} news current price"         # {name} {symbol} {provider_symbol} {type}
 
 # ---------------------------------------------------------------- providers
 # [providers.<name>]   <name> is referenced by assets. 'type' selects the plugin:

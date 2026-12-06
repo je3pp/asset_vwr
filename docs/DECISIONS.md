@@ -36,6 +36,8 @@ choices made by the implementing agent within those constraints.
   of creating it. The status bar shows data age so stale data is visible.
   If on-demand fetching is wanted later, add it as an explicit key that shells out
   to / calls the collector — keep the read path separate.
+* **Note (0.3.2, D-024):** the news key `n` asks the OS to open a URL in the user's
+  browser. The viewer itself still makes no network request.
 
 ## D-004 Cache: SQLite in WAL mode *(owner: SQLite; WAL: agent)*
 
@@ -328,6 +330,53 @@ choices made by the implementing agent within those constraints.
 
 * Feature D-022. Version bumped in `pyproject.toml`, `asset_vwr/__init__.py` and the
   asset_vwr component of `sbom.cdx.json` (dependencies unchanged).
+
+## D-024 News key `n` *(owner; details: agent defaults accepted)* — 0.3.2
+
+* **Context:** Quick access to current news for the selected asset, without building
+  a news feed into the app (D-003: the viewer does not fetch).
+* **Decision:** `n` opens a web search in the default browser via Python's stdlib
+  `webbrowser` (no new dependency; works in the `.pyz`). Not `App.open_url()`: it
+  returns nothing, so a failure could not be detected.
+  * `[ui] news_url` (default Google `https://www.google.com/search?q={query}`, owner
+    choice; must contain `{query}`, must be http/https) and `[ui] news_query` (default
+    `{name} {symbol} news current price`; placeholders `{name} {symbol}
+    {provider_symbol} {type}`; unknown placeholders are a config error).
+  * `{name}` = config name, else provider name; dropped if empty or equal to the
+    symbol. Whitespace collapsed; the query is URL-encoded with `quote_plus`, inserted
+    with `str.replace` (other braces in the URL survive).
+* **Browser detection** (`news.has_desktop`): Windows and macOS always; Linux/Unix
+  only with `$DISPLAY`, `$WAYLAND_DISPLAY` or `$BROWSER`. Reason: without a graphical
+  session `webbrowser` falls back to console browsers (lynx, w3m) that would draw over
+  the TUI. When `$BROWSER` is set and there is no display, or on WSL
+  (`$WSL_DISTRO_NAME`), `news.run_browser_env` runs it inside `App.suspend()`: a
+  console browser gets the terminal and the TUI returns after. Own launcher instead of
+  `webbrowser`, because `webbrowser` treats a non-zero exit as failure and
+  `explorer.exe` commonly exits with 1 even when the URL opened; it also cannot pass
+  arguments in `$BROWSER`. Success = the command started (exit code ignored).
+* **No browser** (no desktop, or `webbrowser.open` returns False / raises): modal
+  `NoBrowserScreen` titled *No browser configured* with the URL as selectable text;
+  the URL is also sent to the clipboard with OSC 52 (`App.copy_to_clipboard`), which
+  some terminals ignore — hence the wording "if your terminal supports it".
+  `Esc` / `Enter` / `q` / `n` close it.
+* **WSL** (owner: document it): counts as Linux. Without WSLg → pop-up. Recommended:
+  `BROWSER=explorer.exe` (part of Windows; opens the Windows default browser). With
+  WSLg, `xdg-open` needs a Linux browser inside WSL. `wslview` (wslu) was checked on
+  2026-12-06: GPL-3.0 and archived since 2025-03-01 → mentioned, not recommended.
+* **Not done:** a second key for the Yahoo Finance news page (owner: skip).
+
+## D-025 Copyright holder *(owner)* — 0.3.2
+
+* LICENSE: `Copyright (c) 2026, Javor Evstatiev <javor.evstatiev@3pplus.at>` (was
+  "asset_vwr contributors"); BSD-3-Clause text unchanged. `pyproject.toml` authors
+  updated. The info pop-up shows `© 2026 Javor Evstatiev <javor.evstatiev@3pplus.at> ·
+  BSD-3-Clause` from constants in `asset_vwr/__init__.py`;
+  `tests/test_config.py::test_copyright_matches_license` keeps them equal to LICENSE.
+
+## D-026 Version 0.3.2 *(owner)*
+
+* Features D-024, D-025. Version bumped in `pyproject.toml`, `asset_vwr/__init__.py`
+  and the asset_vwr component of `sbom.cdx.json` (dependencies unchanged).
 
 ---
 

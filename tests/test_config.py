@@ -74,7 +74,7 @@ def test_sort_config():
 
 
 def test_version_consistent():
-    """__version__ and pyproject.toml must not drift apart (0.3.1)."""
+    """__version__ and pyproject.toml must not drift apart (0.3.2)."""
     import re
     from pathlib import Path
 
@@ -88,3 +88,15 @@ def test_decimals_config():
                         "assets": [{"symbol": "USDJPY", "type": "fx", "decimals": 2},
                                    {"symbol": "X"}]})
     assert cfg.assets[0].decimals == 2 and cfg.assets[1].decimals is None
+
+
+def test_copyright_matches_license():
+    """D-025: the info pop-up's copyright constant equals the LICENSE line."""
+    from pathlib import Path
+
+    from asset_vwr import __copyright__, __license__
+    lic = (Path(__file__).resolve().parents[1] / "LICENSE").read_text().splitlines()
+    assert lic[0] == "BSD 3-Clause License" and __license__ == "BSD-3-Clause"
+    assert __copyright__ in lic
+    assert __copyright__ == "Copyright (c) 2026, Javor Evstatiev <javor.evstatiev@3pplus.at>"
+

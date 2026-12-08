@@ -256,7 +256,7 @@ def test_news_key_opens_browser(cfg, monkeypatch):
     opened = []
     monkeypatch.setattr(news, "has_desktop", lambda *a: True)
     monkeypatch.setattr(news, "needs_suspend", lambda *a: False)
-    monkeypatch.setattr(news, "open_in_browser", lambda url: opened.append(url) or True)
+    monkeypatch.setattr(news, "open_default", lambda url, *a: opened.append(url) or True)
     app = AssetVwrApp(cfg)
 
     async def script(pilot):
@@ -277,7 +277,7 @@ def test_news_key_without_browser(cfg, monkeypatch):
     collector.run(cfg)
     opened = []
     monkeypatch.setattr(news, "has_desktop", lambda *a: False)
-    monkeypatch.setattr(news, "open_in_browser", lambda url: opened.append(url) or True)
+    monkeypatch.setattr(news, "open_default", lambda url, *a: opened.append(url) or True)
     app = AssetVwrApp(cfg)
 
     async def script(pilot):
@@ -291,7 +291,7 @@ def test_news_key_without_browser(cfg, monkeypatch):
         assert not isinstance(app.screen, NoBrowserScreen) and app.is_running
         # browser reported failure -> same pop-up
         monkeypatch.setattr(news, "has_desktop", lambda *a: True)
-        monkeypatch.setattr(news, "open_in_browser", lambda url: False)
+        monkeypatch.setattr(news, "open_default", lambda url, *a: False)
         await pilot.press("n")
         await pilot.pause()
         assert isinstance(app.screen, NoBrowserScreen)
@@ -301,3 +301,10 @@ def test_news_key_without_browser(cfg, monkeypatch):
 
     _run(app, script)
 
+
+
+def test_footer_order_info_last():
+    """D-029: footer key hints in order of importance; Info is the last visible one."""
+    shown = [b.description for b in AssetVwrApp.BINDINGS if b.show]
+    assert shown == ["Quit", "Table/Chart", "+Scope", "-Scope", "Sort", "News", "Refresh",
+                     "Real-time", "Filter", "Info"]

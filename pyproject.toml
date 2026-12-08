@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "asset_vwr"
-version = "0.3.2"
+version = "0.3.3"
 description = "Terminal asset watcher: two-pane TUI over a local SQLite cache, filled by a cron-able collector."
 readme = "README.md"
 license = { text = "BSD-3-Clause" }
@@ -14,6 +14,7 @@ classifiers = [
     "Environment :: Console :: Curses",
     "License :: OSI Approved :: BSD License",
     "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
     "Topic :: Office/Business :: Financial :: Investment",
 ]
@@ -39,7 +40,7 @@ asset_vwr-collect = "asset_vwr.collector:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-asset_vwr = ["config.example.toml"]
+asset_vwr = ["config.example.toml", "examples/*.csv"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

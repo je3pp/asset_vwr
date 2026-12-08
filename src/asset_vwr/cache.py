@@ -95,7 +95,10 @@ class Cache:
         """Open read-only. Returns None if the cache does not exist yet."""
         if not path.exists():
             return None
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        # as_uri(): percent-encodes '%', '#', '?' and spaces and gives file:///C:/... on
+        # Windows; a hand-built f"file:{path}" breaks on those (D-027).
+        uri = Path(path).absolute().as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=5)
         conn.execute("PRAGMA busy_timeout=5000")
         return cls(conn, readonly=True)
 

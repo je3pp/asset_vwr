@@ -32,13 +32,15 @@ def test_query_template_check():
 @pytest.mark.parametrize("env,platform,desktop,suspend", [
     ({}, "win32", True, False),
     ({}, "darwin", True, False),
-    ({}, "linux", False, False),                                  # SSH / headless / plain WSL
+    ({}, "linux", False, False),                                  # SSH / headless
     ({"DISPLAY": ":0"}, "linux", True, False),
     ({"WAYLAND_DISPLAY": "wayland-0"}, "linux", True, False),
     ({"BROWSER": "explorer.exe"}, "linux", True, True),           # WSL without WSLg
     ({"BROWSER": "firefox", "DISPLAY": ":0"}, "linux", True, False),
     ({"BROWSER": "explorer.exe", "DISPLAY": ":0", "WSL_DISTRO_NAME": "Ubuntu"}, "linux", True, True),
-    ({"DISPLAY": ":0", "WSL_DISTRO_NAME": "Ubuntu"}, "linux", True, False),  # WSLg, xdg-open
+    ({"DISPLAY": ":0", "WSL_DISTRO_NAME": "Ubuntu"}, "linux", True, False),  # WSLg: rundll32
+    ({"WSL_DISTRO_NAME": "Ubuntu"}, "linux", True, False),          # WSL, no WSLg: rundll32 (D-028)
+    ({"BROWSER": "explorer.exe", "WSL_DISTRO_NAME": "Ubuntu"}, "linux", True, True),  # own $BROWSER
     ({"BROWSER": "lynx"}, "darwin", True, False),
 ])
 def test_desktop_detection(env, platform, desktop, suspend):
@@ -88,3 +90,39 @@ def test_run_browser_env(tmp_path):
     assert news.run_browser_env("W", {"BROWSER": missing}) is False
     assert news.run_browser_env("W", {}) is False
 
+
+
+def test_is_wsl():
+    assert news.is_wsl({"WSL_DISTRO_NAME": "Ubuntu"}, "linux")
+    assert not news.is_wsl({}, "linux")
+    assert not news.is_wsl({"WSL_DISTRO_NAME": "Ubuntu"}, "win32")
+
+
+def test_wsl_opener_args(monkeypatch):
+    """WSL: rundll32.exe url.dll,FileProtocolHandler <url>, URL as one unchanged argument."""
+    calls = []
+    monkeypatch.setattr(news.subprocess, "call", lambda args, **kw: calls.append(args) or 1)
+    url = "https://www.google.com/search?q=Apple+AAPL+news+current+price"
+    assert news.run_wsl_opener(url) is True                      # exit code ignored
+    assert calls == [["rundll32.exe", "url.dll,FileProtocolHandler", url]]
+
+    def missing(args, **kw):
+        raise FileNotFoundError(args[0])
+    monkeypatch.setattr(news.subprocess, "call", missing)
+    assert news.run_wsl_opener(url) is False
+
+
+@pytest.mark.parametrize("env,platform,wsl_ok,expect", [
+    ({"WSL_DISTRO_NAME": "U"}, "linux", True, ["wsl"]),
+    ({"WSL_DISTRO_NAME": "U"}, "linux", False, ["wsl"]),                     # -> pop-up
+    ({"WSL_DISTRO_NAME": "U", "DISPLAY": ":0"}, "linux", False, ["wsl", "web"]),  # WSLg fallback
+    ({"DISPLAY": ":0"}, "linux", True, ["web"]),
+    ({}, "win32", True, ["web"]),
+])
+def test_open_default(monkeypatch, env, platform, wsl_ok, expect):
+    seen = []
+    monkeypatch.setattr(news, "run_wsl_opener", lambda url: seen.append("wsl") or wsl_ok)
+    monkeypatch.setattr(news, "open_in_browser", lambda url: seen.append("web") or True)
+    opened = news.open_default("https://x", env, platform)
+    assert seen == expect
+    assert opened is (wsl_ok or "web" in expect)

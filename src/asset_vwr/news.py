@@ -6,6 +6,7 @@ asks the operating system to open a URL in the user's browser (D-003).
 """
 from __future__ import annotations
 
+import logging
 import os
 import shlex
 import string
@@ -16,6 +17,12 @@ from typing import Mapping, Optional
 from urllib.parse import quote_plus
 
 from .models import Asset
+
+log = logging.getLogger("asset_vwr.news")
+
+# WSL without $BROWSER: hand the URL to the Windows default browser (D-028).
+# Not explorer.exe: it opens File Explorer instead when the URL has a query string.
+WSL_OPENER = ("rundll32.exe", "url.dll,FileProtocolHandler")
 
 DEFAULT_NEWS_URL = "https://www.google.com/search?q={query}"
 DEFAULT_NEWS_QUERY = "{name} {symbol} news current price"
@@ -54,19 +61,30 @@ def build_url(query: str, url_template: str = DEFAULT_NEWS_URL) -> str:
     return url_template.replace("{query}", quote_plus(query))
 
 
+def is_wsl(env: Optional[Mapping[str, str]] = None, platform: Optional[str] = None) -> bool:
+    """Running inside WSL? (Linux with $WSL_DISTRO_NAME, set by WSL in every shell.)"""
+    env = os.environ if env is None else env
+    platform = sys.platform if platform is None else platform
+    return platform.startswith("linux") and bool(env.get("WSL_DISTRO_NAME"))
+
+
+def _has_display(env: Mapping[str, str]) -> bool:
+    return bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+
+
 def has_desktop(env: Optional[Mapping[str, str]] = None, platform: Optional[str] = None) -> bool:
     """Can a browser be opened without taking over the terminal?
 
-    Windows and macOS: always. Linux / other Unix (incl. WSL): only with a graphical
-    session ($DISPLAY or $WAYLAND_DISPLAY) or an explicit $BROWSER. Without these,
-    Python's webbrowser would fall back to console browsers (lynx, w3m), which would
-    draw over the TUI.
+    Windows, macOS and WSL (the Windows browser, D-028): always. Other Linux / Unix:
+    only with a graphical session ($DISPLAY or $WAYLAND_DISPLAY) or an explicit
+    $BROWSER. Without these, Python's webbrowser would fall back to console browsers
+    (lynx, w3m), which would draw over the TUI.
     """
     env = os.environ if env is None else env
     platform = sys.platform if platform is None else platform
-    if platform.startswith("win") or platform == "darwin":
+    if platform.startswith("win") or platform == "darwin" or is_wsl(env, platform):
         return True
-    return bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY") or env.get("BROWSER"))
+    return bool(_has_display(env) or env.get("BROWSER"))
 
 
 def needs_suspend(env: Optional[Mapping[str, str]] = None,
@@ -82,8 +100,7 @@ def needs_suspend(env: Optional[Mapping[str, str]] = None,
     platform = sys.platform if platform is None else platform
     if platform.startswith("win") or platform == "darwin" or not env.get("BROWSER"):
         return False
-    no_display = not (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
-    return no_display or bool(env.get("WSL_DISTRO_NAME"))
+    return not _has_display(env) or is_wsl(env, platform)
 
 
 def run_browser_env(url: str, env: Optional[Mapping[str, str]] = None) -> bool:
@@ -105,17 +122,58 @@ def run_browser_env(url: str, env: Optional[Mapping[str, str]] = None) -> bool:
             args = [a.replace("%s", url) for a in args]
         else:
             args.append(url)
+        log.debug("news: running $BROWSER entry %r", args)
         try:
             subprocess.call(args)
             return True
-        except OSError:
+        except OSError as exc:
+            log.debug("news: cannot run %r: %s", args, exc)
             continue
     return False
 
 
+def run_wsl_opener(url: str) -> bool:
+    """WSL: open ``url`` in the Windows default browser via ``rundll32.exe`` (D-028).
+
+    ``url.dll,FileProtocolHandler`` passes the URL unchanged to the registered http(s)
+    handler. No shell is involved, so no quoting issues. Output is discarded so nothing
+    draws over the TUI; the exit code is ignored. False if rundll32.exe cannot be
+    started (e.g. WSL interop disabled).
+    """
+    args = list(WSL_OPENER) + [url]
+    log.debug("news: running %r", args)
+    try:
+        subprocess.call(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL)
+        return True
+    except OSError as exc:
+        log.debug("news: cannot run %s: %s", WSL_OPENER[0], exc)
+        return False
+
+
 def open_in_browser(url: str) -> bool:
     """Open ``url`` in the default browser. False if no browser could be started."""
+    log.debug("news: webbrowser.open(%r)", url)
     try:
         return bool(webbrowser.open(url, new=2))
     except Exception:   # webbrowser.Error, OSError from a broken $BROWSER, ...
         return False
+
+
+def open_default(url: str, env: Optional[Mapping[str, str]] = None,
+                 platform: Optional[str] = None) -> bool:
+    """Open ``url`` when $BROWSER is not handled by ``run_browser_env``.
+
+    WSL: ``rundll32.exe`` first (D-028); if that cannot be started, Python's
+    ``webbrowser`` only with a graphical session (WSLg), else False (pop-up), because
+    without one ``webbrowser`` may start a console browser over the TUI.
+    Elsewhere: ``webbrowser``.
+    """
+    env = os.environ if env is None else env
+    platform = sys.platform if platform is None else platform
+    if is_wsl(env, platform):
+        if run_wsl_opener(url):
+            return True
+        if not _has_display(env):
+            return False
+    return open_in_browser(url)

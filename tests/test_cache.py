@@ -23,3 +23,16 @@ def test_roundtrip_and_upsert(tmp_path):
     s = ro.provider_status("p")
     assert (s.ok, s.errors) == (1, 1) and "boom" in s.last_error
     assert ro.provider_status("other").last_run is None
+
+
+def test_open_ro_odd_path_characters(tmp_path):
+    """open_ro builds the file: URI with Path.as_uri() (D-027): '%', '#', '?' and spaces
+    in the path must not break it (a hand-built f"file:{path}" did)."""
+    from asset_vwr.cache import Cache
+    d = tmp_path / "odd 100% #1 ?x"
+    path = d / "cache.sqlite"
+    Cache.open_rw(path).close()
+    ro = Cache.open_ro(path)
+    assert ro is not None
+    assert ro.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    ro.close()

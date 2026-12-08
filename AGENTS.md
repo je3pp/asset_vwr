@@ -58,6 +58,8 @@ src/asset_vwr/
     __init__.py        REGISTRY + lazy loader ("name" or "module:Class")
     base.py            Provider base class, ProviderError
     yahoo.py           yfinance implementation
+    csv_file.py        local CSV files, daily bars, stdlib only (D-030)
+  examples/            made-up CSV example data (package data): DEMOFUND.csv, DEMOHOUSE.csv
   ui/app.py            Textual app: top bar, AssetList, DetailPane, InfoScreen ('i' pop-up),
                        bindings, rendering
 tests/                 pytest; fakeprov.py is a test provider; no network
@@ -95,7 +97,14 @@ docs/PROVIDERS.md      how to write a provider
   `__copyright_year__`); `tests/test_config.py` keeps `__copyright__` equal to LICENSE (D-025).
 * **News key `n`** (D-024): pure helpers in `news.py` (query/URL building, desktop
   detection); `ui/app.py::action_news` opens the browser or `NoBrowserScreen`. Tests must
-  monkeypatch `news.has_desktop` / `news.open_in_browser` — never start a real browser.
+  monkeypatch `news.has_desktop` / `news.open_default` (and `news.subprocess.call` for
+  `run_wsl_opener`) — never start a real browser. WSL uses `rundll32.exe`, not
+  `explorer.exe` (D-028).
+* **Windows** (D-027): the code must import and run without Unix-only modules
+  (`fcntl`, `pwd`, `grp`, `termios`, ...). The collector runs without a lock there;
+  build SQLite URIs with `Path.as_uri()`, never by string formatting.
+* **CSV provider** (D-030): format rules live in `providers/csv_file.py::parse_csv`;
+  keep docs/PROVIDERS.md "CSV files" (incl. "can / cannot") in sync with it.
 * **Add a time scope:** `analytics.SCOPES` (ordered narrow → wide; one scope for
   list, table and chart, D-014); handle it in `compute_stats`/`scope_start`.
 * Don't name App attributes after Textual DOM properties (`visible`, `display`,

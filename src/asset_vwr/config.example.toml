@@ -89,3 +89,33 @@ name = "Euro / British Pound"
 type = "fx"
 currency = "GBP"
 provider = "yahoo"
+
+# ------------------------------------------------------------- csv files
+# Assets no online provider covers (a fund, a private holding, a valuation): keep daily
+# values in CSV files and let the collector load them (D-030, docs/PROVIDERS.md "CSV files").
+# Example files ship in the package: src/asset_vwr/examples/DEMOFUND.csv, DEMOHOUSE.csv.
+# Load only these: asset_vwr-collect -p csv
+#
+# [providers.csv]
+# type = "csv"
+# intervals = ["1d"]                    # daily only (the default for type "csv")
+#
+# [providers.csv.options]
+# dir = "~/.config/asset_vwr/data"      # one file per asset: <provider_symbol or symbol>.csv
+# delimiter = "auto"                    # "auto" (default: ';' or ',' from the header), ",", ";"
+# decimal = "auto"                      # "auto" (default: ',' for ';' files, else '.'), ".", ","
+# currency = "EUR"                      # optional default currency for the assets below
+# files = { MYFUND = "fund export.csv" }  # optional: other file name per asset symbol
+#
+# [[assets]]
+# symbol = "DEMOFUND"
+# name = "Demo fund (made-up data)"
+# type = "etf"
+# provider = "csv"
+#
+# [[assets]]
+# symbol = "DEMOHOUSE"
+# name = "Demo house value (made-up data)"
+# type = "stock"                        # type only affects display; there is no "other" type
+# decimals = 0
+# provider = "csv"

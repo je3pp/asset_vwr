@@ -1,6 +1,7 @@
 # asset_vwr
 
-Terminal financial asset viewer for people who live in the shell. Stocks, ETFs, crypto and FX pairs in a TUI.
+Terminal financial asset viewer for people who live in the shell. Stocks, ETFs, crypto and FX pairs in a TUI,
+plus your own data from CSV files.
 
 ![Graph](docs/financial-assets-viewer1.png)
 ![Table](docs/financial-assets-viewer2.png)
@@ -19,7 +20,8 @@ How to add a data provider: [docs/PROVIDERS.md](docs/PROVIDERS.md).
 
 ## 1. Requirements
 
-* Linux, Python **3.9 or newer** (tested with 3.9 and 3.12).
+* Linux, Python **3.9 or newer** (tested with 3.9 and 3.12). Windows is supported
+  since 0.3.3 (see [Windows](#windows)); WSL counts as Linux.
 * Internet access for the collector (Yahoo Finance via `yfinance`).
 * A terminal with 256 colours / UTF-8 (braille characters are used for charts).
 
@@ -31,6 +33,29 @@ How to add a data provider: [docs/PROVIDERS.md](docs/PROVIDERS.md).
 
 On RHEL 8 use `python3.9` (or `python3.11` / `python3.12`) instead of `python3`
 in all commands below.
+
+### Windows
+
+Python 3.9 or newer from python.org or the Microsoft Store. In PowerShell:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[yahoo]"
+asset_vwr --init
+asset_vwr-collect -v
+asset_vwr
+```
+
+* Paths are the same as on Linux, under your user profile:
+  `%USERPROFILE%\.config\asset_vwr\config.toml` and
+  `%USERPROFILE%\.cache\asset_vwr\cache.sqlite` (`asset_vwr --paths` shows them).
+* The collector takes **no lock on Windows** (there is no `fcntl`), so two runs at the
+  same time are not prevented. That doesn't damage the cache, but costs extra
+  requests and may log a *database is locked* error. Schedule it so runs don't
+  overlap; in Task Scheduler set *If the task is already running: Do not start a new
+  instance*. `-v` prints a note about it (D-027).
+* Use Windows Terminal (or another terminal with UTF-8 and 256 colours).
 
 ## 2. Setup (venv)
 
@@ -130,6 +155,35 @@ provider = "yahoo"
 * FX trades around the clock on weekdays (about Sun 22:00 to Fri 22:00 UTC). The 1D
   scope is the current UTC day; on weekends the data age shows Friday's last bar.
 
+### Your own data (CSV files)
+
+For assets no online provider has (a fund, a private holding, a property value), put
+daily values into a CSV file per asset and add a `csv` provider:
+
+```toml
+[providers.csv]
+type = "csv"
+[providers.csv.options]
+dir = "~/.config/asset_vwr/data"      # <symbol>.csv per asset
+
+[[assets]]
+symbol = "MYFUND"                     # reads ~/.config/asset_vwr/data/MYFUND.csv
+name = "My fund"
+type = "etf"
+provider = "csv"
+```
+
+```csv
+date,open,high,low,close,volume
+2026-01-02,100.00,101.20,99.50,100.80,12000
+```
+
+Only `date` (`YYYY-MM-DD`) and `close` are required; Excel exports with `;` and
+decimal comma work as they are. Load them with `asset_vwr-collect -p csv` (or any
+normal run). Daily data only, no live prices, no `.xlsx`. Format, options, example
+files and a full list of what it can and cannot do:
+[docs/PROVIDERS.md, "CSV files"](docs/PROVIDERS.md#built-in-csv-files-type--csv).
+
 Show the locations in use: `asset_vwr --paths`.
 
 Locations (XDG): config `~/.config/asset_vwr/config.toml` (override with `-c` or
@@ -160,6 +214,8 @@ asset_vwr-collect -a BTC -a EBS.VI     # several assets
 asset_vwr-collect -a EURUSD            # one FX pair (config symbol, not EURUSD=X)
 asset_vwr-collect -p yahoo -a BTC      # both given: both must match
 asset_vwr-collect -a EBS.VI --full     # re-fetch one asset's full history, e.g. after a split
+asset_vwr-collect -p csv               # only your CSV files (see "Your own data")
+asset_vwr-collect -p csv -a MYFUND -v  # one CSV file, with a log line per file
 ```
 
 `-a` matches the `symbol` from the config (`BTC`), not `provider_symbol`
@@ -176,7 +232,8 @@ skipped, with a warning. The info pop-up (`i`) marks a provider's last run as
 0   *    * * *    /home/me/asset_vwr/.venv/bin/asset_vwr-collect -q >> /home/me/.cache/asset_vwr/collect.log 2>&1
 ```
 
-Overlapping runs are prevented by a lock file (`cache.lock` next to the cache).
+Overlapping runs are prevented by a lock file (`cache.lock` next to the cache;
+not on Windows, see [Windows](#windows)).
 Be gentle: Yahoo rate-limits aggressive clients; every 5 minutes for a
 watch-list of a few dozen symbols is fine.
 
@@ -246,6 +303,7 @@ if empty or equal to the symbol.
 |---------------------------|-------------------------------------------------------------|
 | Windows, macOS            | opens the default browser                                   |
 | Linux desktop (`$DISPLAY` or `$WAYLAND_DISPLAY` set) | opens the default browser (`xdg-open`) |
+| WSL, `$BROWSER` not set   | opens the Windows default browser (`rundll32.exe url.dll,FileProtocolHandler`) |
 | Linux with `$BROWSER` set, no desktop (or WSL) | runs `$BROWSER` (arguments and `%s` allowed); the TUI is suspended while it runs, so console browsers (lynx, w3m) work too |
 | SSH / no desktop / no browser found | pop-up *No browser configured* with the URL to copy & paste |
 
@@ -254,13 +312,13 @@ terminals, also over SSH, e.g. kitty, WezTerm, Windows Terminal; tmux needs
 `set -g set-clipboard on`). If it doesn't, select the URL with the mouse
 (Shift+drag in most terminals).
 
-**WSL:** WSL counts as Linux. Without WSLg there is no `$DISPLAY`, so `n` shows the
-pop-up. To open your Windows default browser instead, set
-`export BROWSER=explorer.exe` (in `~/.bashrc`); `explorer.exe` is part of Windows.
-With WSLg, `$DISPLAY` is set and `xdg-open` needs a Linux browser inside WSL;
-setting `BROWSER=explorer.exe` uses the Windows browser there, too.
-(`wslview` from wslu would also work, but wslu is GPL-3.0 and its repository is
-archived since 2025-03-01, so it is not recommended here.)
+**WSL:** works without setup: `n` opens your Windows default browser via
+`rundll32.exe url.dll,FileProtocolHandler` (part of Windows), with or without WSLg.
+
+* With WSL interop disabled, `rundll32.exe` cannot start: with WSLg `xdg-open` is
+  used (needs a Linux browser inside WSL), otherwise the pop-up appears.
+* (`wslview` from wslu would also work, but wslu is GPL-3.0 and its repository is
+  archived since 2025-03-01, so it is not recommended here.)
 
 ## 6. Portable `.pyz` executable
 

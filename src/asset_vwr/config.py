@@ -66,12 +66,14 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
     for name, pdata in (data.get("providers") or {}).items():
         if not isinstance(pdata, dict):
             raise ConfigError(f"[providers.{name}] must be a table")
-        intervals = list(pdata.get("intervals", [DAILY, "5m"]))
+        ptype = str(pdata.get("type", name))
+        # csv files have daily bars only (D-030), so it needs no 'intervals' line
+        intervals = list(pdata.get("intervals", [DAILY] if ptype == "csv" else [DAILY, "5m"]))
         if DAILY not in intervals:
             raise ConfigError(f"[providers.{name}] intervals must include '{DAILY}'")
         providers[name] = ProviderConfig(
             name=name,
-            type=str(pdata.get("type", name)),
+            type=ptype,
             enabled=bool(pdata.get("enabled", True)),
             intervals=intervals,
             options=dict(pdata.get("options", {})),

@@ -114,3 +114,37 @@ def test_main_selection_errors(tmp_path, cfg):
     assert collector.main(["-c", str(p), "-q", "-p", "nope"]) == 2         # unknown provider
     assert collector.main(["-c", str(p), "-q", "-p", "other", "-a", "AAA"]) == 2   # no match
     assert collector.main(["-c", str(p), "-q", "-p", "fake", "-a", "AAA"]) == 0
+
+
+def test_run_lock_skips_when_held(tmp_path, cfg, caplog):
+    """Unix: a second run while the lock is held exits 0 with a warning (D-002)."""
+    if collector.fcntl is None:
+        import pytest
+        pytest.skip("no fcntl on this platform")
+    p = tmp_path / "config.toml"
+    p.write_text(f'[general]\ncache_path = "{cfg.cache_path}"\n'
+                 '[providers.fake]\ntype = "fakeprov:FakeProvider"\n'
+                 '[[assets]]\nsymbol = "AAA"\n')
+    with collector.run_lock(cfg.cache_path.with_suffix(".lock")) as locked:
+        assert locked
+        fakeprov.CALLS.clear()
+        assert collector.main(["-c", str(p)]) == 0
+        assert fakeprov.CALLS == [] and "another collector run is active" in caplog.text
+
+
+def test_no_fcntl_runs_without_lock(tmp_path, cfg, caplog, monkeypatch):
+    """Windows (no fcntl): no lock, a note with -v, the run itself works (D-027)."""
+    import logging
+    monkeypatch.setattr(collector, "fcntl", None)
+    p = tmp_path / "config.toml"
+    p.write_text(f'[general]\ncache_path = "{cfg.cache_path}"\n'
+                 '[providers.fake]\ntype = "fakeprov:FakeProvider"\n'
+                 '[[assets]]\nsymbol = "AAA"\n')
+    caplog.set_level(logging.INFO, logger="asset_vwr.collect")
+    with collector.run_lock(cfg.cache_path.with_suffix(".lock")) as locked:
+        assert locked                                  # nothing prevents a second run
+        assert collector.main(["-c", str(p), "-v"]) == 0
+    assert "file locking not available" in caplog.text
+    assert not cfg.cache_path.with_suffix(".lock").exists()
+    c = Cache.open_ro(cfg.cache_path)
+    assert len(c.bars("fake", "AAA", "1d")) == 41

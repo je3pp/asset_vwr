@@ -13,6 +13,7 @@ from .base import Provider, ProviderError
 
 REGISTRY: Dict[str, str] = {
     "yahoo": "asset_vwr.providers.yahoo:YahooProvider",
+    "csv": "asset_vwr.providers.csv_file:CsvProvider",       # local CSV files (D-030)
     # "scraper": "asset_vwr.providers.scraper:ScraperProvider",   # planned
 }
 

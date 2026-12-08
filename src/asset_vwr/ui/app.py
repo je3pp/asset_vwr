@@ -146,7 +146,7 @@ class NoBrowserScreen(InfoScreen):
         text = (f"Search URL{note}:\n\n{escape(url)}\n\n"
                 "[dim]Select the URL with the mouse (Shift+drag in most terminals) to copy it.\n"
                 "To open a browser instead: run in a desktop session, or set $BROWSER\n"
-                "(WSL: BROWSER=explorer.exe). See README, 'News'.[/]")
+                "(WSL: works without $BROWSER). See README, 'News'.[/]")
         super().__init__(text)
 
 
@@ -161,11 +161,11 @@ class AssetVwrApp(App):
         Binding("plus,equals_sign", "scope(1)", "+Scope"),
         Binding("minus", "scope(-1)", "-Scope"),
         Binding("s", "sort", "Sort"),
-        Binding("i", "info", "Info"),
         Binding("n", "news", "News"),
         Binding("r", "reload", "Refresh"),
         Binding("t", "toggle_realtime", "Real-time"),
         Binding("slash", "filter", "Filter"),
+        Binding("i", "info", "Info"),            # last: least important (D-029)
         Binding("escape", "clear_filter", "Clear filter", show=False),
         # Navigation works whichever pane has focus; AssetList's own bindings win when it has it.
         Binding("j,down", "cursor(1)", "Down", show=False),
@@ -538,8 +538,8 @@ class AssetVwrApp(App):
                         opened = news.run_browser_env(url)
                 except Exception:             # suspend not supported (e.g. headless)
                     opened = news.run_browser_env(url)
-            else:
-                opened = news.open_in_browser(url)
+            else:                             # WSL: rundll32.exe (D-028), else webbrowser
+                opened = news.open_default(url)
         if opened:
             self.notify("Opened news search in the browser.", timeout=3)
             return

@@ -26,6 +26,8 @@ choices made by the implementing agent within those constraints.
   overlapping runs (a second run exits 0 with a warning). Per-fetch failures are
   logged to `fetch_log` and do not abort the run; exit code 1 if any failed,
   2 on config errors.
+* **Note (0.3.3, D-027):** on Windows there is no `fcntl`; the collector runs
+  without a lock there.
 
 ## D-003 The viewer never fetches *(owner: "for now")*
 
@@ -364,6 +366,8 @@ choices made by the implementing agent within those constraints.
   WSLg, `xdg-open` needs a Linux browser inside WSL. `wslview` (wslu) was checked on
   2026-12-06: GPL-3.0 and archived since 2025-03-01 → mentioned, not recommended.
 * **Not done:** a second key for the Yahoo Finance news page (owner: skip).
+* **Note (0.3.3, D-028):** the `BROWSER=explorer.exe` recommendation is superseded;
+  WSL now uses `rundll32.exe` without any setup.
 
 ## D-025 Copyright holder *(owner)* — 0.3.2
 
@@ -378,9 +382,128 @@ choices made by the implementing agent within those constraints.
 * Features D-024, D-025. Version bumped in `pyproject.toml`, `asset_vwr/__init__.py`
   and the asset_vwr component of `sbom.cdx.json` (dependencies unchanged).
 
+## D-027 Windows: collector without a lock *(owner)* — 0.3.3
+
+* **Context:** On Windows `asset_vwr-collect` failed at import time:
+  `ModuleNotFoundError: ... 'fcntl'`. `fcntl.flock` on `cache.lock` was the only
+  Unix-only code (D-002).
+* **Options:** (a) `msvcrt.locking` on Windows (stdlib, about 15 lines), (b) no lock
+  on Windows, accept the risk, (c) an exclusive lock file created with `O_EXCL`
+  (stale after a crash, blocks later runs).
+* **Decision:** (b), owner choice. `fcntl` is imported in a `try`; without it
+  `collector.run_lock()` takes no lock and logs *"file locking not available on this
+  platform ... overlapping collector runs are not prevented"*. Owner asked for a debug
+  note; the collector has no debug level (`-v` = INFO), so it is logged at INFO, i.e.
+  visible with `-v` only. Unix behaviour unchanged.
+* **Accepted risk:** two overlapping runs on Windows both write. Data stays
+  consistent: writes are `INSERT OR REPLACE` (idempotent, D-006) and SQLite waits up to
+  30 s for a busy database. Worst case: duplicate requests to the provider (rate
+  limits), or a fetch fails with *database is locked* and is logged in `fetch_log`
+  (exit code 1); the next run fills the gap. README: don't schedule overlapping runs
+  (Task Scheduler: "Do not start a new instance").
+* **Also (Windows):** `Cache.open_ro` built its URI as `f"file:{path}?mode=ro"`. That
+  silently opened the wrong file for paths containing `?`, `#` or `%` (checked: the
+  viewer would have seen an empty database) and is fragile for `C:\...` paths. Now
+  `Path.absolute().as_uri() + "?mode=ro"` (`file:///C:/...`, percent-encoded); same
+  result on Linux. Test: `tests/test_cache.py::test_open_ro_odd_path_characters`.
+* **Not changed:** default paths stay XDG-style (`%USERPROFILE%\.config\asset_vwr`,
+  `%USERPROFILE%\.cache\asset_vwr`); `$ASSET_VWR_CONFIG`, `-c`, `$XDG_*` and
+  `[general] cache_path` work on Windows too. Not tested on a real Windows machine by
+  the agent; the owner tests there.
+
+## D-028 WSL: open the browser with rundll32.exe *(owner)* — 0.3.3
+
+* **Context:** In WSL, `BROWSER=explorer.exe` (recommended in D-024) opened File
+  Explorer instead of the browser. Owner test on 2026-12-08:
+  `explorer.exe "https://www.google.com/search?q=Apple+AAPL+news+current+price"` opens
+  File Explorer, `explorer.exe "https://google.com"` the browser, and
+  `rundll32.exe url.dll,FileProtocolHandler "<same URL>"` the browser. So it is not a
+  quoting problem (the URL is passed as one argument without a shell); `explorer.exe`
+  does not accept URLs with a query string.
+* **Decision:**
+  * WSL (`$WSL_DISTRO_NAME` set) counts as a desktop (`news.has_desktop`).
+  * WSL **without** `$BROWSER`: `news.open_default` runs
+    `rundll32.exe url.dll,FileProtocolHandler <url>` (`news.WSL_OPENER`), output
+    discarded, exit code ignored, no TUI suspend (it returns at once). If it cannot be
+    started (interop disabled): Python's `webbrowser` only with WSLg (`$DISPLAY` /
+    `$WAYLAND_DISPLAY`), else the *No browser configured* pop-up — without a display
+    `webbrowser` could start a console browser over the TUI.
+  * WSL **with** `$BROWSER`: unchanged, `$BROWSER` wins (run via `run_browser_env`
+    inside `App.suspend()`). `explorer.exe` is not rewritten silently (owner: no hidden
+    magic); the README explains why to remove it.
+  * The command actually run is logged at DEBUG (`asset_vwr.news` logger).
+* **Consequences:** WSL works without setup. Users who followed the 0.3.2 README must
+  remove `export BROWSER=explorer.exe` (or set
+  `BROWSER="rundll32.exe url.dll,FileProtocolHandler"`). `wslview`: see D-024 (not
+  recommended).
+
+## D-029 Footer order: Info last *(owner)* — 0.3.3
+
+* Footer key hints follow `AssetVwrApp.BINDINGS` order. `i Info` moved from after
+  `Sort` to the end, after `/ Filter` — least important. Footer now: Quit, Table/Chart,
+  +Scope, -Scope, Sort, News, Refresh, Real-time, Filter, Info (`^p palette` stays on
+  the right). The README key table already listed `i` after `/`.
+  `tests/test_ui.py::test_footer_order_info_last` pins the order.
+
+## D-030 CSV file provider *(owner: 6A; details: agent defaults accepted)* — 0.3.3
+
+* **Context:** Some assets are not available from any provider (a fund, a private
+  holding, a property valuation). Owner idea: a generic data loader (CSV, maybe Excel).
+* **Options:** (A) a built-in provider that reads local CSV files during the normal
+  collector run, (B) a one-off import command that writes older history into an
+  existing asset of another provider (e.g. Yahoo), (C) Excel (`.xlsx`) input.
+* **Decision:** (A) now. Type `csv`, module `providers/csv_file.py`, class
+  `CsvProvider`; example instance name `csv` (owner choice over `manual`, `local`,
+  `files`), so `asset_vwr-collect -p csv`.
+  * Stdlib only (`csv`); no new dependency, no schema change, viewer unchanged (D-003).
+  * Options: `dir` (required; `~` and `$VARS` expanded), `files` (optional
+    `{ SYMBOL = "name.csv" }`, relative to `dir` or absolute; default
+    `<provider_symbol or symbol>.csv`), `delimiter` (`auto` | `,` | `;` | tab;
+    auto = `;` if the header has more `;` than `,`), `decimal` (`auto` | `.` | `,`;
+    auto = `,` for `;` files, else `.`, the Excel convention, so one provider can read
+    both styles — the shipped examples use one each), `currency` (default for its
+    assets; per-asset `currency` wins).
+  * Format: header row required; column names case-insensitive, any order; `date`
+    (`YYYY-MM-DD`) and `close` required, `open`/`high`/`low`/`volume` optional, other
+    columns ignored. Blank lines and `#` lines skipped; UTF-8 with or without BOM
+    (Excel). Same date twice: last row wins. Numbers are strict: no thousands
+    separators, and the "other" separator is an error (`1,5` with decimal `.`), so a
+    wrong setting fails instead of loading values off by 10x.
+  * A bad row fails the whole file with `file:line` in the error (recorded in
+    `fetch_log`, D-015) — no half-loaded files. Other assets continue.
+  * Daily only: `intervals` defaults to `["1d"]` for type `csv` (config.py); other
+    intervals are a per-fetch error. Incremental runs return rows from the collector's
+    start date (last bar − 5 days), `--full` / first run the whole file.
+  * `fetch_quote` returns only `currency`/`name` (no price), so the price is the last
+    bar's close (existing `compute_stats` logic).
+  * Example data (made up, marked in a `#` line): `src/asset_vwr/examples/DEMOFUND.csv`
+    (daily, all columns, `,` / `.`), `DEMOHOUSE.csv` (monthly, close only, `;` / `,`).
+    Shipped as package data; `config.example.toml` has a commented `[providers.csv]`
+    block. `--init` unchanged.
+* **Limits (documented in PROVIDERS.md and README):** no intraday (1D/5D use daily
+  bars; with sparse data, e.g. monthly, the 1D/5D chart has fewer than two points and
+  shows "no cached data", and "1D" Chg % is the change since the previous row); no
+  real-time or automatic updates; rows removed from a file stay in the cache (D-006);
+  no older history for an asset of another provider (B); no `.xlsx`; no currency
+  conversion, split or dividend handling; asset `type` must still be one of
+  stock/etf/crypto/fx.
+* **Not done:** (B) deferred — it would mix two sources under one provider key, and
+  adjusted (Yahoo `auto_adjust`) vs unadjusted prices would show a jump at the seam.
+  (C) Excel needs `openpyxl` (new dependency); Excel can save CSV.
+
+## D-031 Version 0.3.3 *(owner)*
+
+* Changes D-027 … D-030. Version bumped in `pyproject.toml`, `asset_vwr/__init__.py`
+  and the asset_vwr component of `sbom.cdx.json` by hand (dependencies unchanged).
+  `pyproject.toml`: classifier `Operating System :: Microsoft :: Windows` added, package
+  data `examples/*.csv`.
+
 ---
 
 ## Backlog (not decided)
+* CSV history import into an existing asset (D-030 option B):
+  `asset_vwr-collect --import FILE -a SYMBOL`.
+* An `other` asset type (for CSV assets that are neither stock, ETF, crypto nor FX).
 * Web-scraper provider (`providers/scraper.py`) — planned by owner.
 * More data providers: Kraken (crypto, keyless, last 720 bars), ECB reference rates,
   EODHD (paid, covers Vienna/Xetra) — see D-022 context.

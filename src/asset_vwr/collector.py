@@ -4,17 +4,24 @@ Designed for cron (D-002). Exit codes: 0 ok (or skipped: another run active),
 1 at least one fetch failed, 2 configuration / setup error (also: unknown -p / -a name).
 Partial runs (D-020): ``-p NAME`` limits to providers, ``-a SYMBOL`` to assets (config
 symbol, case-insensitive); both given = both must match.
+Overlapping runs are prevented with ``fcntl.flock`` on Unix. Windows has no ``fcntl``;
+there the collector runs without a lock (D-027).
 """
 from __future__ import annotations
 
 import argparse
-import fcntl
+import contextlib
 import logging
 import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import Iterator, List, Optional
+
+try:
+    import fcntl
+except ImportError:   # Windows: no fcntl, run without a lock (D-027)
+    fcntl = None  # type: ignore[assignment]
 
 from . import __version__
 from .cache import Cache
@@ -33,6 +40,30 @@ DEFAULT_OVERLAP = timedelta(hours=1)
 def _err(exc: BaseException) -> str:
     """ProviderError messages as-is; anything else prefixed with its type (likely a bug)."""
     return str(exc) if isinstance(exc, ProviderError) else f"{type(exc).__name__}: {exc}"
+
+
+@contextlib.contextmanager
+def run_lock(lock_path) -> Iterator[bool]:
+    """Hold an exclusive, non-blocking lock on ``lock_path`` while the block runs.
+
+    Yields True if the lock is held (or locking is unavailable), False if another run
+    holds it. Without ``fcntl`` (Windows) no lock is taken: overlapping runs are not
+    prevented; the data stays consistent (upserts, SQLite busy timeout), see D-027.
+    """
+    if fcntl is None:
+        # INFO, not DEBUG: the collector has no debug level; -v shows it (D-027)
+        log.info("file locking not available on this platform (no fcntl, e.g. Windows); "
+                 "overlapping collector runs are not prevented")
+        yield True
+        return
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        yield True
 
 
 def check_selection(cfg: Config, providers: Optional[List[str]] = None,
@@ -157,11 +188,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
 
     lock_path = cfg.cache_path.with_suffix(".lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock_path, "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+    with run_lock(lock_path) as locked:
+        if not locked:
             log.warning("another collector run is active (%s); skipping", lock_path)
             return 0
         failures = run(cfg, only=args.provider, full=args.full, assets=args.asset)

@@ -8,6 +8,9 @@
 # Currency for asset values and the portfolio total (default "EUR"). Values in other
 # currencies are converted with the fx pairs configured below (EURUSD, EURCHF, ...).
 # base_currency = "EUR"
+# Collector started by the viewer's keys f / F (D-046). Default: asset_vwr-collect next to
+# the viewer's Python, else on PATH. Needed e.g. for the .pyz:
+# collector_cmd = ["/path/to/.venv/bin/python", "/path/to/asset_vwr.pyz", "collect"]
 
 [ui]
 detail_pane = "right"        # "right" (default) or "left"

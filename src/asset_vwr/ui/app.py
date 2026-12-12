@@ -10,6 +10,8 @@ Holdings and values (D-032 ... D-037) come from the config and the cached prices
 pane width is computed once at startup and stays fixed for the session (D-036).
 0.4.1: share column and header in the list (D-039, D-040); the table view shows the
 selected asset only: info block + scope table with Value / Value chg (D-041, D-042).
+0.5.0: 'e' edit screen for the assets in config.toml (D-044 ... D-050, ui/edit.py);
+'f' / 'F' start the collector as a separate process and show its output (D-046).
 """
 from __future__ import annotations
 
@@ -32,17 +34,20 @@ except ImportError:                    # pragma: no cover - Textual 1.x renders 
     from rich.markup import escape
 
 from .. import __author__, __copyright_year__, __email__, __license__, __version__
-from .. import news
+from .. import config_edit, news
 from ..analytics import (SCOPE_KEYS, SORT_LABELS, SORT_MODES, Stats, chart_series,
                          compute_stats, fmt_age, fmt_num, fmt_pct, fmt_ts, fmt_volume,
                          has_volume, price_digits, sort_indices)
 from ..cache import Cache
-from ..config import Config
+from ..config import Config, ConfigError, load_config
+from ..fetch import FetchRun, collector_args, find_collector
 from ..models import DAILY, Asset
 from ..portfolio import (PCT_WIDTH, PRIVATE, SHARE_WIDTH, ListLayout, Value, asset_value,
                          build_rates, fit_value, fmt_holdings, fmt_share, fmt_signed_value,
                          fmt_value, list_header, list_layout, rate_used, scope_value, share,
                          total)
+from .dialogs import ConfirmScreen, FetchScreen
+from .edit import EditScreen
 
 CSS = """
 #topbar { dock: top; height: 1; background: $panel; }
@@ -174,9 +179,12 @@ class AssetVwrApp(App):
         Binding("s", "sort", "Sort"),
         Binding("n", "news", "News"),
         Binding("r", "reload", "Refresh"),
+        Binding("f", "fetch", "Fetch"),              # collector for the selected asset (D-046)
+        Binding("F,shift+f", "fetch_all", "Fetch all", key_display="F"),   # all, after a y/n
         Binding("t", "toggle_realtime", "Real-time"),
         Binding("p", "toggle_private", "Private"),   # mask holdings / values (D-037)
         Binding("slash", "filter", "Filter"),
+        Binding("e", "edit", "Edit"),                # edit screen for the assets (D-044)
         Binding("i", "info", "Info"),            # last: least important (D-029)
         Binding("escape", "clear_filter", "Clear filter", show=False),
         # Navigation works whichever pane has focus; AssetList's own bindings win when it has it.
@@ -208,6 +216,7 @@ class AssetVwrApp(App):
         self.labels: List[Label] = []           # list row position -> label
         self.last_reload = 0.0
         self._focus_back: Optional[Widget] = None   # pane to refocus after the filter
+        self.fetch_run: Optional[FetchRun] = None   # last collector run started by f / F
 
     # --------------------------------------------------------------- layout
     def compose(self) -> ComposeResult:
@@ -235,7 +244,8 @@ class AssetVwrApp(App):
         )
         panes = [left, detail] if self.cfg.ui.detail_pane == "right" else [detail, left]
         yield Horizontal(*panes, id="main")
-        yield Footer()
+        # compact + no palette hint so all 14 hints fit in 100 columns (D-052); ctrl+p still works
+        yield Footer(compact=True, show_command_palette=False)
 
     def _list_items(self) -> List[ListItem]:
         self.labels = []
@@ -502,6 +512,8 @@ class AssetVwrApp(App):
             extra = f" | total {amount} {self.cfg.base_currency}{excl}"
         if self.private:
             extra += " | [yellow]private[/]"
+        if self.fetch_run is not None and self.fetch_run.running:
+            extra += f" | [yellow]fetching {escape(self.fetch_run.label)} …[/]"
         self.query_one("#status", Static).update(
             f"scope {self.scope} | {rt} | data age {age} | "
             f"read {time.strftime('%H:%M:%S', time.localtime(self.last_reload))}{extra}"
@@ -697,3 +709,120 @@ class AssetVwrApp(App):
         else:
             self.rt_timer.pause()
         self._render_status()
+
+    # ------------------------------------------------------ fetch (D-046)
+    def _fetch_busy(self) -> bool:
+        """One run at a time: a second f / F shows the running one."""
+        run = self.fetch_run
+        if run is not None and run.running:
+            self.notify("A fetch is already running; showing its output.", severity="warning",
+                        timeout=3)
+            self.push_screen(FetchScreen(run))
+            return True
+        return False
+
+    def _collector(self) -> Optional[List[str]]:
+        base = find_collector(self.cfg.collector_cmd)
+        if base is None:
+            self.notify("Collector not available: asset_vwr-collect was not found next to "
+                        "this Python or on PATH. Set [general] collector_cmd in the config.",
+                        severity="error", timeout=8)
+        return base
+
+    def start_fetch(self, symbols: Optional[List[str]], label: str) -> None:
+        """Run the collector as a separate process; the viewer itself never fetches (D-003)."""
+        if self._fetch_busy():
+            return
+        base = self._collector()
+        if base is None:
+            return
+        run = FetchRun(collector_args(base, self.cfg.path, symbols), label)
+        self.fetch_run = run
+        run.running = True                       # top bar shows it before the worker starts
+        self.run_worker(self._run_fetch(run), group="fetch", exit_on_error=False)
+        self.push_screen(FetchScreen(run))
+        self._render_status()
+
+    async def _run_fetch(self, run: FetchRun) -> None:
+        await run.run()
+        self._render_status()
+        if isinstance(self.screen, FetchScreen) and self.screen.fetch_run is run:
+            self.screen.update_result()          # at once, not with the next timer tick
+        await self.action_reload()               # new data shows at once
+        self.notify(f"Fetch {run.label}: {run.result}", timeout=5,
+                    severity="information" if run.ok else "error")
+
+    def action_fetch(self) -> None:
+        """'f': fetch the selected asset (asset_vwr-collect -a SYMBOL)."""
+        if self._fetch_busy():
+            return
+        a = self.asset
+        if a is None:
+            self.notify("No asset selected.", severity="warning")
+            return
+        self.start_fetch([a.symbol], a.symbol)
+
+    def action_fetch_all(self) -> None:
+        """'F': fetch all assets, after a confirmation (Yahoo rate-limits busy clients)."""
+        if self._fetch_busy() or self._collector() is None:
+            return
+        n = len(self.cfg.assets)
+
+        def done(yes: Optional[bool]) -> None:
+            if yes:
+                self.start_fetch(None, "all assets")
+
+        self.push_screen(ConfirmScreen(
+            f"Fetch all {n} assets now?\n\nRuns asset_vwr-collect once for the whole config, "
+            "like cron does. Yahoo rate-limits clients that fetch too often.", "Fetch all"), done)
+
+    # ------------------------------------------------------- edit (D-044)
+    def action_edit(self) -> None:
+        """'e': edit screen for the [[assets]] entries of config.toml."""
+        path = self.cfg.path
+        if path is None or not path.exists():
+            self.notify("No config file to edit.", severity="error")
+            return
+        try:
+            text = config_edit.read_text(path)
+            rows = config_edit.read_rows(text, list(self.cfg.providers))
+        except Exception as exc:                 # unreadable file, inline assets, bad TOML
+            self.notify(f"Cannot edit {path}: {exc}", severity="error", timeout=8)
+            return
+        self.push_screen(EditScreen(self.cfg, path, text, rows), self._edit_done)
+
+    async def _edit_done(self, result: Optional[config_edit.SaveResult]) -> None:
+        if result is None:
+            return
+        try:
+            cfg = load_config(self.cfg.path)
+        except ConfigError as exc:               # pragma: no cover - checked before saving
+            self.notify(f"Saved, but the config does not load: {exc}", severity="error")
+            return
+        await self.apply_config(cfg)
+        bak = config_edit.backup_path(result.path).name
+        self.notify(f"Saved {result.path.name} (previous version: {bak}).", timeout=4)
+        for w in result.warnings:
+            self.notify(w, severity="warning", timeout=8)
+        new = [s for s in result.fetch_symbols if any(a.symbol == s for a in cfg.assets)]
+        if not new or find_collector(cfg.collector_cmd) is None:
+            return
+
+        def done(yes: Optional[bool]) -> None:
+            if yes:
+                self.start_fetch(new, ", ".join(new) if len(new) <= 3 else f"{len(new)} assets")
+
+        self.push_screen(ConfirmScreen(
+            f"Fetch now?\n\nNew or renamed: {escape(', '.join(new))}\n"
+            "(otherwise they get data with the next collector run)", "Fetch now"), done)
+
+    async def apply_config(self, cfg: Config) -> None:
+        """Use a config saved by the edit screen. The selection follows the asset; the left
+        pane is sized again, once, for the new assets (D-050)."""
+        sym = self.asset.symbol if self.asset else None
+        self.cfg = cfg
+        self.selected = next((i for i, a in enumerate(cfg.assets) if a.symbol == sym), 0)
+        self.shown = []                          # forces a rebuild of the list
+        self.stats, self.values = {}, {}
+        self.layout = None
+        await self.action_reload()

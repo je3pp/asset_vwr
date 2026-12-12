@@ -308,7 +308,7 @@ def test_footer_order_info_last():
     """D-029: footer key hints in order of importance; Info is the last visible one."""
     shown = [b.description for b in AssetVwrApp.BINDINGS if b.show]
     assert shown == ["Quit", "Table/Chart", "+Scope", "-Scope", "Sort", "News", "Refresh",
-                     "Real-time", "Private", "Filter", "Info"]
+                     "Fetch", "Fetch all", "Real-time", "Private", "Filter", "Edit", "Info"]
 
 
 def _holdings_cfg(tmp_path, ui=None):

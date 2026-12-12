@@ -23,7 +23,8 @@ it in two panes. See README.md for user docs.
    * Test with a 3.9 interpreter before committing (`uv python install 3.9` works).
 2. **The viewer never fetches from providers** (D-003). `ui/` and `analytics.py`
    must not import `asset_vwr.providers` or any network library. The viewer opens
-   the cache read-only and must not create it.
+   the cache read-only and must not create it. `f` / `F` start `asset_vwr-collect`
+   as a separate process (D-046) — never call collector or provider code in-process.
 3. **Viewer stays pure Python** so it can run from a `.pyz` (D-007). No compiled
    dependencies in `[project] dependencies`. No file-based resources read via
    filesystem paths — use inline CSS and `pkgutil.get_data`.
@@ -50,11 +51,14 @@ src/asset_vwr/
   collector.py         `asset_vwr-collect` (one-shot, flock, exit codes 0/1/2, -p/-a partial runs)
   config.py            TOML -> Config dataclasses + validation
   config.example.toml  shipped example config (package data)
+  config_edit.py       edit screen logic: read / check / render / save [[assets]] with tomlkit
+                       (keeps comments, .bak, refuses when changed on disk; D-044 ... D-048)
+  fetch.py             find + run the collector as a subprocess for f / F (D-046)
   models.py            Asset, Bar, Quote, ProviderConfig  <- the provider contract
   cache.py             SQLite schema + read/write helpers (WAL)
   analytics.py         pure functions: period stats, chart series, list sort, formatting
   portfolio.py         pure functions: holdings value, fx conversion, total, list width (D-032..D-037)
-  paths.py             XDG paths
+  paths.py             XDG paths; csv_file_path (shared by csv provider and edit screen)
   providers/
     __init__.py        REGISTRY + lazy loader ("name" or "module:Class")
     base.py            Provider base class, ProviderError
@@ -62,7 +66,9 @@ src/asset_vwr/
     csv_file.py        local CSV files, daily bars, stdlib only (D-030)
   examples/            made-up CSV example data (package data): DEMOFUND.csv, DEMOHOUSE.csv
   ui/app.py            Textual app: top bar, AssetList, DetailPane, InfoScreen ('i' pop-up),
-                       bindings, rendering
+                       bindings, rendering, fetch / edit actions
+  ui/edit.py           EditScreen ('e', D-044)
+  ui/dialogs.py        ConfirmScreen (y/n), FetchScreen (collector output, D-046)
 tests/                 pytest; fakeprov.py is a test provider; no network
 docs/DECISIONS.md      decision log (ADR-style)
 docs/PROVIDERS.md      how to write a provider
@@ -114,6 +120,18 @@ docs/PROVIDERS.md      how to write a provider
   session. The list header (`portfolio.list_header`) must stay aligned with the rows.
   Shares are relative to the total of *converted* values. Holdings are config only — do not store them in the cache; cost basis / P&L /
   transactions need their own tables and a new decision.
+* **Edit screen `e`** (D-044 … D-050): file logic only in `config_edit.py` (no Textual);
+  `ui/edit.py` is the screen. A new asset field needs: `models.Asset`, `config.parse_config`,
+  `config_edit.FIELDS` / `LABELS` / `_form_values` / `check_rows` (and `_apply` if it is
+  not a string), a form widget in `ui/edit.py`, tests in `tests/test_config_edit.py`.
+  An unchanged save must stay byte-identical (`test_render_unchanged_is_identical`).
+  Never write config.toml except through `config_edit.save`. Holdings are not masked
+  in the edit screen (D-049). After a save `AssetVwrApp.apply_config` reloads and
+  sizes the left pane once more (D-050).
+* **Fetch keys `f` / `F`** (D-046): `fetch.find_collector` / `collector_args` /
+  `FetchRun`; the app keeps one `fetch_run`. Tests use `[general] collector_cmd` with
+  `python -c ...` (or `-m asset_vwr.collector` with `PYTHONPATH` = tests + src) — never
+  the network.
 * **Add a time scope:** `analytics.SCOPES` (ordered narrow → wide; one scope for
   list, table and chart, D-014); handle it in `compute_stats`/`scope_start`.
 * Don't name App attributes after Textual DOM properties (`visible`, `display`,

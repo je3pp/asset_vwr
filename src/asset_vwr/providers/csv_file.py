@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..models import DAILY, Asset, Bar, Quote
+from ..paths import csv_file_path
 from .base import Provider, ProviderError
 
 REQUIRED = ("date", "close")
@@ -143,9 +144,8 @@ class CsvProvider(Provider):
         self.currency = str(o.get("currency", ""))
 
     def path_for(self, asset: Asset) -> Path:
-        name = self.files.get(asset.symbol) or f"{asset.remote_symbol}.csv"
-        p = Path(os.path.expandvars(name)).expanduser()
-        return p if p.is_absolute() else self.dir / p
+        return csv_file_path({"dir": str(self.dir), "files": self.files},
+                             asset.symbol, asset.remote_symbol)
 
     def fetch_bars(self, asset: Asset, interval: str, start: Optional[datetime]) -> List[Bar]:
         if interval != DAILY:

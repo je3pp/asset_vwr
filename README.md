@@ -11,7 +11,7 @@ Two programs - the viewer and the data collector - share one SQLite cache:
 | Program             | Role                                                                  |
 |---------------------|-----------------------------------------------------------------------|
 | `asset_vwr-collect` | One-shot collector. Runs all configured providers sequentially and writes to the cache. Run it for example from cron, or once before you run the viewer. |
-| `asset_vwr`         | The viewer. Reads the cache.  |
+| `asset_vwr`         | The viewer. Reads the cache. Its edit screen (`e`) maintains the assets in the config; `f` / `F` start the collector for you. |
 
 Design rationale for every choice is in [docs/DECISIONS.md](docs/DECISIONS.md).
 How to add a data provider: [docs/PROVIDERS.md](docs/PROVIDERS.md).
@@ -20,7 +20,7 @@ How to add a data provider: [docs/PROVIDERS.md](docs/PROVIDERS.md).
 
 ## 1. Requirements
 
-* Linux, Python **3.9 or newer** (tested with 3.9 and 3.12). Windows is supported
+* Linux, Python **3.9 or newer** (tested with 3.9 and 3.13). Windows is supported
   since 0.3.3 (see [Windows](#windows)); WSL counts as Linux.
 * Internet access for the collector (Yahoo Finance via `yfinance`).
 * A terminal with 256 colours / UTF-8 (braille characters are used for charts).
@@ -85,6 +85,7 @@ What gets installed:
 | `textual`                     | viewer    | TUI framework (panes, keys, tables)    |
 | `textual-plotext`, `plotext<6`| viewer    | terminal charts inside Textual         |
 | `tomli` (Python < 3.11 only)  | both      | TOML parser (`tomllib` is stdlib on 3.11+) |
+| `tomlkit`                     | viewer    | edit screen `e`: writes `config.toml` and keeps your comments (MIT, pure Python) |
 | `yfinance` (extra `yahoo`)    | collector | Yahoo Finance provider; pulls in pandas/numpy |
 
 You can always call the tools without activating the venv:
@@ -115,6 +116,9 @@ symbol = "BTC"
 provider_symbol = "BTC-EUR"           # when the provider's symbol differs from what you want to see
 type = "crypto"
 ```
+
+Instead of editing the file you can maintain the assets in the viewer: press `e`
+(see [Edit assets](#edit-assets-e)). Both ways can be mixed.
 
 ### Holdings and values
 
@@ -286,6 +290,9 @@ asset_vwr
 | `i`            | setup / info pop-up (`i`, `Esc` or `q` closes it)               |
 | `n`            | news: web search for the selected asset in your browser (see below) |
 | `r`            | refresh (re-read the cache)                                     |
+| `f`            | fetch the selected asset now (runs `asset_vwr-collect -a SYMBOL`, shows its output) |
+| `F`            | fetch all assets now (asks first; runs `asset_vwr-collect`)     |
+| `e`            | edit screen: add, delete, modify and reorder the assets in `config.toml` |
 | `t`            | toggle real-time mode (re-read the cache every `realtime_interval` s) |
 | `Ctrl+P`       | Textual command palette (theme, maximize pane, keys, screenshot, quit) |
 | `Esc`          | restore a maximized pane                                        |
@@ -382,6 +389,61 @@ terminals, also over SSH, e.g. kitty, WezTerm, Windows Terminal; tmux needs
 * (`wslview` from wslu would also work, but wslu is GPL-3.0 and its repository is
   archived since 2025-03-01, so it is not recommended here.)
 
+### Edit assets (`e`)
+
+`e` opens a full-size screen: the assets on the left in config order, a form with
+all asset fields on the right (symbol, name, type, provider, provider symbol,
+currency, holdings, decimals). Nothing is written until you save.
+
+| Key (edit screen) | Action                                                       |
+|-------------------|--------------------------------------------------------------|
+| `↑` `↓`           | select an asset                                              |
+| `Enter`           | edit it in the form (`Tab` moves between the fields)         |
+| `a`               | add an asset after the selected one                          |
+| `d`               | delete the selected asset (asks first)                       |
+| `Shift+↑` `Shift+↓` | move the selected asset (this is the list's *config* order) |
+| `Ctrl+S`          | check and save `config.toml`, back to the viewer             |
+| `Esc`             | from the form back to the list; in the list close (asks if there are unsaved changes) |
+
+* **Saving** keeps your comments and layout; only changed fields are rewritten,
+  an emptied optional field is removed. The previous file is kept as
+  `config.toml.bak`. If the file was changed on disk while the screen was open (by
+  hand, in another editor), the save is refused — close the screen and open it again.
+* **Checks:** symbol required and unique per provider, a 3-letter currency, fx pairs
+  need a currency, holdings a number ≥ 0 (`0,25` works too), decimals 0..10; then the
+  same validation as on start-up. For `csv` assets a missing file is a warning only.
+* **New or renamed assets:** after saving you are asked *Fetch now?* — that also shows
+  at once whether the symbol works.
+* **Delete** removes the asset from the config only; its cached data stays (add it again
+  and the history is back). **Rename** leaves the history under the old symbol; the new
+  symbol starts empty.
+* Comment lines *between* assets (such as `# FX pairs ...`) keep their position in the
+  list when you move or delete assets; the comment block after the last asset stays at
+  the end of the file.
+* Privacy mode (`p`) does not apply here: holdings are shown as numbers.
+* Providers, `[general]` and `[ui]` are not edited here — edit the file for those.
+* Assets written as an inline array (`assets = [{ ... }]`) cannot be edited here;
+  use `[[assets]]` tables.
+
+### Fetch from the viewer (`f`, `F`)
+
+The viewer itself never contacts a data provider. `f` and `F` start the collector
+— the same `asset_vwr-collect` cron runs — as a separate process with `-v`, and show
+its output live in a pop-up together with the result (ok / a fetch failed / config
+error / skipped because another run is active). When it ends the viewer re-reads the
+cache. Closing the pop-up leaves the run going (top bar: `fetching …`); `f` reopens
+it. One run at a time. Quitting the viewer stops a running fetch.
+
+The collector is found in this order:
+
+1. `[general] collector_cmd` in the config, e.g. for the `.pyz`:
+   `collector_cmd = ["/path/to/.venv/bin/python", "/path/to/asset_vwr.pyz", "collect"]`
+2. `asset_vwr-collect` next to the Python that runs the viewer (the venv's `bin/`,
+   on Windows `Scripts\`)
+3. `asset_vwr-collect` on `PATH`
+
+If none is found, `f` / `F` say *collector not available* (e.g. on a viewer-only machine).
+
 ## 6. Portable `.pyz` executable
 
 A [zipapp](https://docs.python.org/3/library/zipapp.html) bundles the code and
@@ -398,7 +460,7 @@ Build (on any Linux box with Python ≥ 3.9 and internet; run from the repo root
 ```bash
 rm -rf build/pyz dist && mkdir -p dist
 python3 -m pip install --target build/pyz --no-binary tomli \
-    "textual>=1.0" "textual-plotext>=1.0" "plotext>=5.2.8,<6" "tomli>=1.1"
+    "textual>=1.0" "textual-plotext>=1.0" "plotext>=5.2.8,<6" "tomli>=1.1" "tomlkit>=0.12"
 python3 -m pip install --target build/pyz --no-deps .
 rm -rf build/pyz/bin build/pyz/*.dist-info
 find build/pyz -name __pycache__ -prune -exec rm -rf {} +

@@ -1,6 +1,8 @@
 """TOML configuration loading and validation. See config.example.toml."""
 from __future__ import annotations
 
+import os
+import shlex
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,6 +44,7 @@ class Config:
     assets: List[Asset]
     ui: UIConfig = field(default_factory=UIConfig)
     base_currency: str = DEFAULT_BASE_CURRENCY   # values and the total are shown in it (D-033)
+    collector_cmd: Optional[List[str]] = None    # 'f' / 'F' run this collector (D-046)
 
     def assets_for(self, provider: str) -> List[Asset]:
         return [a for a in self.assets if a.provider == provider]
@@ -69,6 +72,7 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
     if not (isinstance(base_currency, str) and len(base_currency) == 3 and base_currency.isalpha()):
         raise ConfigError("[general] base_currency must be a 3-letter currency code, e.g. \"EUR\"")
     base_currency = base_currency.upper()
+    collector_cmd = parse_collector_cmd(general.get("collector_cmd"))
 
     providers: Dict[str, ProviderConfig] = {}
     for name, pdata in (data.get("providers") or {}).items():
@@ -168,4 +172,25 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
         raise ConfigError("[ui] start_private must be true or false")
 
     return Config(path=path, cache_path=cache_path, providers=providers, assets=assets, ui=ui,
-                  base_currency=base_currency)
+                  base_currency=base_currency, collector_cmd=collector_cmd)
+
+
+def parse_collector_cmd(value: Any) -> Optional[List[str]]:
+    """``[general] collector_cmd``: a list of strings, or one string split like a shell
+    would (on Windows without treating backslashes as escapes). None = find it (D-046)."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            cmd = shlex.split(value, posix=os.name != "nt")
+        except ValueError as exc:
+            raise ConfigError(f"[general] collector_cmd: {exc}") from exc
+        if os.name == "nt":
+            cmd = [c[1:-1] if len(c) > 1 and c[0] == c[-1] == '"' else c for c in cmd]
+    elif isinstance(value, list) and all(isinstance(c, str) for c in value):
+        cmd = list(value)
+    else:
+        raise ConfigError("[general] collector_cmd must be a string or a list of strings")
+    if not cmd or not cmd[0].strip():
+        raise ConfigError("[general] collector_cmd must not be empty")
+    return [os.path.expanduser(cmd[0])] + cmd[1:]

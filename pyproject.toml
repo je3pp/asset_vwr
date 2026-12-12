@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "asset_vwr"
-version = "0.4.1"
+version = "0.5.0"
 description = "Terminal asset watcher: two-pane TUI over a local SQLite cache, filled by a cron-able collector."
 readme = "README.md"
 license = { text = "BSD-3-Clause" }
@@ -24,6 +24,7 @@ dependencies = [
     "textual-plotext>=1.0",
     "plotext>=5.2.8,<6",          # textual-plotext requires plotext < 6
     "tomli>=1.1; python_version < '3.11'",
+    "tomlkit>=0.12",              # edit screen: writes config.toml, keeps comments (D-045)
 ]
 
 [project.optional-dependencies]

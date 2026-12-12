@@ -40,6 +40,8 @@ choices made by the implementing agent within those constraints.
   to / calls the collector — keep the read path separate.
 * **Note (0.3.2, D-024):** the news key `n` asks the OS to open a URL in the user's
   browser. The viewer itself still makes no network request.
+* **Note (0.5.0, D-046):** `f` / `F` start the collector as a separate process, as
+  foreseen above. The viewer still makes no network request and opens the cache read-only.
 
 ## D-004 Cache: SQLite in WAL mode *(owner: SQLite; WAL: agent)*
 
@@ -611,6 +613,123 @@ choices made by the implementing agent within those constraints.
 * D-039 … D-042 on top of 0.4.0. Version bumped in `pyproject.toml`,
   `asset_vwr/__init__.py` and the asset_vwr component of `sbom.cdx.json`.
 
+## D-044 Edit screen for the assets *(owner)* — 0.5.0
+
+* **Context:** assets were maintained by hand in `config.toml`. Owner: make it more
+  comfortable — an edit screen to add, delete and modify assets.
+* **Options:** (A) keep `config.toml` and let the app write it; (B) a separate
+  `assets.toml` owned by the app; (C) an SQLite table (in the cache or a new file).
+* **Decision: A** (owner). One source of truth; hand editing, diffs and git keep
+  working; the collector needs no change (it reads the config on every run). C was
+  rejected: the watch list is configuration, and the cache must stay deletable data.
+* Key `e` opens a full-size modal screen (`ui/edit.py`): asset list on the left (config
+  order), form on the right with every asset field — symbol, name, type, provider,
+  provider symbol, currency, holdings, decimals. `a` add (after the highlighted asset),
+  `d` delete (y/n), `Enter` edit in the form, `Shift+↑/↓` move, `Ctrl+S` save, `Esc`
+  form → list → close (asks when there are unsaved changes). The viewer's keys are
+  inactive while it is open. List markers: `+` new, `*` changed.
+* **Edit screen only** (owner): no `--add` / `--remove` command-line options; manual
+  edits are done directly in the file. **Assets only** (owner): providers, `[general]`
+  and `[ui]` stay hand-edited.
+* After a save the viewer reloads the whole config (also hand edits made meanwhile).
+
+## D-045 Writing config.toml: tomlkit, .bak, refuse on change *(owner: A; details: agent)* — 0.5.0
+
+* New viewer dependency **`tomlkit`** (MIT, pure Python, so the `.pyz` still works,
+  D-007): the standard library only reads TOML; `tomlkit` writes it and keeps comments,
+  blank lines and key order. Checked: 0.15.3 on Python 3.9 and 3.13.
+* Only changed fields are written; an emptied optional field removes its key; a new
+  asset is written as `symbol, name, type, provider, provider_symbol, currency,
+  holdings, decimals` (empty ones left out). An unchanged save is byte-identical
+  (tested, also with Windows line endings).
+* **Comments between asset tables** (e.g. `# FX pairs ...`) stay at their *position in
+  the list*, they do not move with a reordered or deleted asset; the block after the
+  last asset (e.g. the commented csv example) stays at the end of the file. Reason:
+  tomlkit attaches such lines to the asset *above* them, so moving that asset would
+  carry the comment into the middle of the list. Comments *inside* a table (e.g. after
+  `holdings = 10`) stay with their asset.
+* Assets written as an inline array (`assets = [{...}]`) are not supported by the
+  edit screen (error message); the config itself still accepts them.
+* **Save:** the file is read again; if it differs from what the screen opened, the save
+  is refused ("changed on disk") — the config is local (owner: not shared, but may be
+  copied), so no merging. Else the old file is kept as `config.toml.bak` (one
+  generation), the new text goes to `config.toml.tmp` and replaces the file with
+  `os.replace` (atomic on Linux and Windows); file mode kept; a symlinked config is
+  written through the link.
+
+## D-046 Fetch from the viewer: `f` / `F` start the collector *(owner)* — 0.5.0
+
+* **Context:** a new asset has no data until the next cron run. Fetching *inside* the
+  viewer would pull yfinance / pandas / numpy into it (breaks the pure-Python `.pyz`,
+  D-007) and revisit D-003.
+* **Decision:** the viewer starts **`asset_vwr-collect` as a separate process** — the
+  same program cron runs — as D-003 foresaw. `f` fetches the selected asset
+  (`-a SYMBOL`), `F` everything after a y/n question (Yahoo rate limits). Both keys
+  (owner: "both, great idea"). Always with `-v`; the output is shown live in a pop-up
+  (owner: "output is good") with the result from the exit code (0 ok, 1 a fetch
+  failed, 2 config error; "skipped" when cron holds the lock).
+* One run at a time; `f` / `F` during a run reopen its output. Closing the pop-up
+  leaves the run going (top bar: `fetching …`); when it ends the viewer re-reads the
+  cache. Quitting the viewer stops a running fetch (the cache stays consistent:
+  upserts in transactions).
+* Finding the collector: `[general] collector_cmd` (list or string), else
+  `asset_vwr-collect` next to the running Python (venv `bin/` or `Scripts\`), else on
+  `PATH`. None found → "collector not available" (e.g. a viewer-only `.pyz` machine).
+  The config path in use is passed with `-c`.
+* Overlap with cron: the collector's lock (Unix) skips the second run; on Windows
+  there is no lock and the worst case is a duplicate fetch (D-027).
+* After saving new or renamed assets the edit screen asks **"Fetch now? (y/n)"** (owner:
+  prompt), which also shows whether a new symbol works.
+
+## D-047 Checks in the edit screen *(owner + agent)* — 0.5.0
+
+* Before writing: symbol required, no spaces, unique per provider; type from the list;
+  provider configured; currency 3 letters (case kept: `GBp` is valid); **an fx asset
+  needs a currency**; holdings a number ≥ 0 (`0,25` and `1_000` accepted; written as
+  int when whole); decimals an integer 0..10. Then the new text goes through the same
+  `parse_config` as viewer and collector (e.g. fx holdings need a recognisable pair).
+  Errors are listed in the screen; nothing is written.
+* No online symbol check (that would be a fetch, D-003) — the "Fetch now?" prompt
+  (D-046) covers it.
+* `csv` assets: a missing CSV file is a **warning** after the save, not an error (the
+  file may be created later). The path rule moved to `paths.csv_file_path`, shared by the
+  provider and the edit screen (which must not import `asset_vwr.providers`).
+
+## D-048 Delete keeps data; rename does not move history *(owner)* — 0.5.0
+
+* Deleting an asset removes only its `[[assets]]` table; its rows stay in the cache
+  (D-006). Adding it again later shows the old history.
+* Renaming a symbol asks first: the cached history stays under the old symbol, the new
+  symbol starts empty; **nothing is moved** (owner: "no history move"). Renamed assets
+  are offered for "Fetch now?" like new ones.
+
+## D-049 Edit screen ignores privacy mode *(owner)* — 0.5.0
+
+* Holdings are shown as plain numbers in the edit screen even when `p` (D-037) is on
+  (owner: "don't worry about edit mode").
+
+## D-050 Left pane sized again after a save *(agent)* — 0.5.0
+
+* Exception to D-036: after the edit screen saved, the left pane width is computed once
+  more (new symbols, or the first holdings, would not fit otherwise). Still no resizing
+  on `r`, real-time, scope, sort or `p`.
+
+## D-051 Version 0.5.0 *(owner)*
+
+* D-044 … D-050 on top of 0.4.1. Version bumped in `pyproject.toml`,
+  `asset_vwr/__init__.py` and `sbom.cdx.json` (asset_vwr components; `tomlkit` added by
+  hand). New modules `config_edit.py`, `fetch.py`, `ui/edit.py`, `ui/dialogs.py`; tests
+  in `tests/test_config_edit.py`, `tests/test_fetch.py`, `tests/test_edit_ui.py`.
+  Footer: Quit, Table/Chart, +Scope, -Scope, Sort, News, Refresh, Fetch, Fetch all,
+  Real-time, Private, Filter, Edit, Info (Info stays last, D-029).
+
+## D-052 Compact footer without palette hint *(agent)* — 0.5.0
+
+* With 14 hints the default footer cut off Edit and Info even at 140 columns.
+  `Footer(compact=True, show_command_palette=False)`: all hints fit at about 140
+  columns; on narrower terminals the right-most (least important) hints are cut, as
+  D-029 intends. The command palette still opens with `ctrl+p`, it is just not shown.
+
 ---
 
 ## Backlog (not decided)
@@ -622,7 +741,7 @@ choices made by the implementing agent within those constraints.
   EODHD (paid, covers Vienna/Xetra) — see D-022 context.
 * Candlestick chart + volume panel; overlays (SMA/EMA).
 * Collector daemon mode / systemd timer example.
-* UI-triggered fetch (would revisit D-003).
+* ~~UI-triggered fetch~~ — done in 0.5.0 as a separate collector process (D-046).
 * Normalised multi-asset comparison chart.
 * ~~Portfolio quantities / value~~ — done in 0.4.0 (D-032 … D-037).
 * Portfolio, next steps: cost basis, profit / loss, transactions, % change of the total

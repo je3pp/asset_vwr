@@ -21,6 +21,7 @@ class Asset:
     provider_symbol: str = ""        # symbol as the provider knows it (default: symbol)
     currency: str = ""               # display currency override (optional)
     decimals: Optional[int] = None   # price decimals override (default: by type, D-022)
+    holdings: Optional[float] = None # units held; None = watch only, no value (D-032)
 
     @property
     def remote_symbol(self) -> str:

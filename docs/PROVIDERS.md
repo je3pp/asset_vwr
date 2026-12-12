@@ -204,8 +204,10 @@ copy src\asset_vwr\examples\*.csv $HOME\.config\asset_vwr\data\
   Yahoo asset). Bars are stored per provider; that would need an import command
   (backlog).
 * **No `.xlsx` files.** Save as CSV from Excel.
-* **No currency conversion, splits or dividends.** Values are shown exactly as in the
-  file.
+* **No currency conversion of prices, no splits or dividends.** Prices are shown exactly
+  as in the file. With `holdings` (0.4.0) the *value* is converted to the base currency
+  like for any other asset — this needs a `currency` on the asset or the provider;
+  without one the value shows `?` and is left out of the total.
 * **Asset `type`** must still be `stock`, `etf`, `crypto` or `fx`; it only affects
   display (decimals, volume column). Use `decimals = 0` for large values.
 * Other date formats or time zones: dates are calendar days (00:00 UTC, D-009).

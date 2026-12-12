@@ -154,14 +154,15 @@ def test_sort(tmp_path):
         assert app.selected == 1                                       # selection follows asset
         assert app.query_one("#assets", AssetList).index == 0
         assert "A-Z" in _text(app, "#left-title")
-        rows = app.query_one("#overview").get_column_at(0)
-        assert list(rows) == ["AAA", "BBB", "ccc"]                     # table uses list order
+        assert not app.query("#overview")                              # all-assets table gone (D-041)
         for st, v in zip(app.stats.values(), (3.0, -1.0, 2.0)):        # fake: same data for all
             st.change_pct = v
         await pilot.press("s")
         assert app.sort_mode == "best" and app.shown == [0, 2, 1]
         await pilot.press("s")
         assert app.sort_mode == "worst" and "worst" in _text(app, "#left-title")
+        await pilot.press("s")
+        assert app.sort_mode == "value" and app.shown == [0, 1, 2]     # no holdings: config order
         await pilot.press("s")
         assert app.sort_mode == "config" and app.shown == [0, 1, 2]
         assert "·" in _text(app, "#left-title") and "A-Z" not in _text(app, "#left-title")
@@ -307,4 +308,168 @@ def test_footer_order_info_last():
     """D-029: footer key hints in order of importance; Info is the last visible one."""
     shown = [b.description for b in AssetVwrApp.BINDINGS if b.show]
     assert shown == ["Quit", "Table/Chart", "+Scope", "-Scope", "Sort", "News", "Refresh",
-                     "Real-time", "Filter", "Info"]
+                     "Real-time", "Private", "Filter", "Info"]
+
+
+def _holdings_cfg(tmp_path, ui=None):
+    """Fake provider: every asset is priced 141 (quote currency EUR unless overridden)."""
+    data = {"general": {"cache_path": str(tmp_path / "c.sqlite")},
+            "providers": {"fake": {"type": "fakeprov:FakeProvider"}},
+            "assets": [{"symbol": "AAA", "holdings": 10},                   # 1,410 EUR
+                       {"symbol": "WATCHONLY"},                             # no holdings
+                       {"symbol": "UUU", "currency": "USD", "holdings": 2},  # 282 USD / 141 = 2 EUR
+                       {"symbol": "JJJ", "currency": "JPY", "holdings": 1},  # no EURJPY pair
+                       {"symbol": "EURUSD", "type": "fx", "currency": "USD"}]}
+    if ui:
+        data["ui"] = ui
+    return parse_config(data)
+
+
+def test_holdings_values_total_and_sort(tmp_path):
+    cfg = _holdings_cfg(tmp_path)
+    collector.run(cfg)
+    app = AssetVwrApp(cfg)
+
+    async def script(pilot):
+        assert app.values[0].base_value == 1410 and app.values[1] is None
+        assert abs(app.values[2].base_value - 2.0) < 1e-9 and app.values[3].base_value is None
+        status = _text(app, "#status")
+        assert "total 1,412 EUR (1 excl.)" in status
+        title = _text(app, "#detail-title")                            # AAA selected
+        assert "10 × 141.00 EUR = 1,410.00 EUR" in title
+        rows = [str(lbl.render()) for lbl in app.labels]
+        assert "1,410" in rows[0] and rows[1].rstrip().endswith("-") and "?" in rows[3]
+        while app.sort_mode != "value":
+            await pilot.press("s")
+        assert app.shown == [0, 2, 3, 1, 4]       # 1,410 / 2 / not convertible / no holdings
+        await pilot.press("home")
+        await pilot.press("down", "down")         # JJJ
+        assert app.selected == 3
+        assert "? EUR" in _text(app, "#detail-title") and "no EURJPY pair" in _text(app, "#detail-title")
+
+    _run(app, script)
+
+
+def test_privacy_key(tmp_path):
+    cfg = _holdings_cfg(tmp_path)
+    collector.run(cfg)
+    app = AssetVwrApp(cfg)
+
+    async def script(pilot):
+        assert not app.private
+        await pilot.press("p")
+        assert app.private
+        status = _text(app, "#status")
+        assert "total ••• EUR" in status and "private" in status and "1,412" not in status
+        title = _text(app, "#detail-title")
+        assert "1,410" not in title and "•••" in title and "141.00" in title   # price stays
+        rows = [str(lbl.render()) for lbl in app.labels]
+        assert "1,410" not in rows[0] and "•••" in rows[0] and "%" in rows[0]
+        await pilot.press("p")
+        assert not app.private and "1,412" in _text(app, "#status")
+
+    _run(app, script)
+
+
+def test_start_private_and_fixed_width(tmp_path):
+    cfg = _holdings_cfg(tmp_path, ui={"start_private": True, "list_width": 50})
+    collector.run(cfg)
+    app = AssetVwrApp(cfg)
+
+    async def script(pilot):
+        assert app.private and "•••" in _text(app, "#status")
+        assert app.query_one("#left").outer_size.width == 50
+
+    _run(app, script)
+
+
+def test_list_width_fixed_for_session(tmp_path):
+    cfg = _holdings_cfg(tmp_path)
+    collector.run(cfg)
+    app = AssetVwrApp(cfg)
+
+    async def script(pilot):
+        lay = app.layout
+        w = app.query_one("#left").outer_size.width
+        assert w == lay.width and lay.symbol >= len("WATCHONLY") and lay.value >= len("1,410")
+        app.cfg.assets[0] = type(app.cfg.assets[0])(symbol="AAA", provider="fake", holdings=1e9)
+        await pilot.press("r")
+        await pilot.pause()
+        assert app.layout is lay and app.query_one("#left").outer_size.width == w   # 'r' keeps width
+        assert "141.0B" in str(app.labels[0].render())                       # compact instead
+
+    _run(app, script)
+
+
+def test_no_holdings_no_total(cfg):
+    collector.run(cfg)
+    app = AssetVwrApp(cfg)
+
+    async def script(pilot):
+        assert "total" not in _text(app, "#status")
+        assert app.layout.value == 0
+        assert "holdings" not in _text(app, "#detail-title")
+
+    _run(app, script)
+
+
+def test_share_column_and_header(tmp_path):
+    cfg = _holdings_cfg(tmp_path)
+    collector.run(cfg)
+    app = AssetVwrApp(cfg)
+
+    async def script(pilot):
+        header = _text(app, "#list-header")
+        assert "Symbol" in header and "1D %" in header and "Value" in header and "Share" in header
+        await pilot.press("plus")
+        assert "5D %" in _text(app, "#list-header")                    # follows the scope
+        rows = [str(lbl.render()) for lbl in app.labels]
+        assert rows[0].rstrip().endswith("99.9%")                      # 1,410 of 1,412
+        assert rows[2].rstrip().endswith("0.1%")                       # 2 of 1,412
+        assert rows[1].rstrip().endswith("-") and rows[3].rstrip().endswith("?")
+        while app.sort_mode != "value":
+            await pilot.press("s")
+        assert "value/share" in _text(app, "#left-title")
+        await pilot.press("p")
+        rows = [str(lbl.render()) for lbl in app.labels]
+        assert "99.9%" not in rows[0] and rows[0].count("•••") == 2
+
+    _run(app, script)
+
+
+def test_detail_block_and_scope_values(tmp_path):
+    cfg = _holdings_cfg(tmp_path)
+    collector.run(cfg)
+    app = AssetVwrApp(cfg)
+
+    async def script(pilot):
+        block = _text(app, "#detail-title")                            # AAA, EUR
+        assert "AAA Inc" in block and "fake" in block and "data age" in block
+        assert "10 × 141.00 EUR = 1,410.00 EUR · 99.9% of portfolio" in block
+        assert "FX" not in block                                       # no conversion needed
+        sc = app.query_one("#scopes")
+        assert len(sc.columns) == 9
+        row = sc.get_row_at(0)                                         # 1D: ref 140 (prev close)
+        assert row[7] == "1,400" and "+10" in str(row[8])
+        await pilot.press("down", "down")                              # UUU, USD via EURUSD
+        block = _text(app, "#detail-title")
+        assert "282.00 USD ≈ 2.00 EUR" in block and "EURUSD 141.0000" in block
+        await pilot.press("p")
+        block = _text(app, "#detail-title")
+        assert "2.00 EUR" not in block and "of portfolio" not in block and "•••" in block
+        assert app.query_one("#scopes").get_row_at(0)[7] == "•••"
+
+    _run(app, script)
+
+
+def test_scope_values_without_holdings(cfg):
+    collector.run(cfg)
+    app = AssetVwrApp(cfg)
+
+    async def script(pilot):
+        assert "Value" not in _text(app, "#list-header") and "Symbol" in _text(app, "#list-header")
+        row = app.query_one("#scopes").get_row_at(0)
+        assert row[7] == "-" and row[8] == "-"
+        assert "Position" not in _text(app, "#detail-title")
+
+    _run(app, script)

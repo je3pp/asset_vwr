@@ -498,6 +498,119 @@ choices made by the implementing agent within those constraints.
   `pyproject.toml`: classifier `Operating System :: Microsoft :: Windows` added, package
   data `examples/*.csv`.
 
+## D-032 Holdings in the config *(owner)* — 0.4.0
+
+* Optional `holdings` per `[[assets]]` entry: integer or float ≥ 0 (booleans and strings
+  rejected, like `decimals`). Not set = watch only; the value shows `-` (owner: "no
+  holdings should be '-', not '1'"). `0` is allowed (position closed, still watched).
+* Holdings live only in the config. **No schema change** — the cache already stores the
+  trading currency in `quotes.currency`; `SCHEMA_VERSION` stays 1, no cache rebuild.
+* Start of the "portfolio" chapter, deliberately minimal (owner: "keep it simple").
+  **Out of scope:** cost basis, profit / loss, transactions, holdings history, value
+  chart, % change of the total or of a value. These need their own SQLite tables and a
+  new decision.
+
+## D-033 Value in the base currency; prices never converted *(owner)* — 0.4.0
+
+* Value = holdings × current price (the same price as the detail title: freshest of
+  quote / intraday / daily). It is shown in the base currency only:
+  `10 × 183.45 USD = 1,702.10 EUR`. Prices stay in their trading currency.
+* `[general] base_currency`, default `"EUR"`, any 3-letter code (stored upper-case).
+* FX holdings use the same formula: units of the base currency of the pair
+  (`EURCHF`, `holdings = 1000` = 1000 EUR → value in CHF → converted). The pair is
+  read from `symbol` or `provider_symbol` (`EURCHF`, `EUR/CHF`, `EURCHF=X`); an fx asset
+  with holdings and no recognisable pair is a config error.
+
+## D-034 Conversion with the cached fx pairs *(owner: "use the FX pairs we already have")* — 0.4.0
+
+* Rates come from the configured `fx` assets and their cached prices (viewer only, no
+  fetch, D-003). For currency C and base B: pair BC → divide, pair CB → multiply. The
+  first configured asset wins if a pair is listed twice.
+* **No cross rates** (e.g. JPY via USD): keeps the result explainable. Missing pair →
+  value `?` with the reason (`no EURJPY pair`), left out of the total, counted as
+  `(n excl.)`. Missing currency (CSV without `currency`) → same, reason `no currency`.
+* Minor units: `GBp`/`GBX` → GBP × 0.01, `ZAc` → ZAR × 0.01, `ILA` → ILS × 0.01
+  (Yahoo reports London listings in pence).
+* Known simplification: the latest fx rate is used even if the asset price is from
+  another day.
+
+## D-035 Sort by value and the total *(owner)* — 0.4.0
+
+* `value` added to the sort cycle and to `default_sort`: config → A–Z → best → worst →
+  value. Largest base value first, then assets with holdings that cannot be converted,
+  then assets without holdings; ties keep config order. Independent of the scope.
+* The top bar shows `total 123,456 EUR` (whole units), plus `(n excl.)`; hidden when no
+  asset has holdings. No % change of the total (owner: "needs more thoughts").
+
+## D-036 Left pane sized once at startup *(owner)* — 0.4.0
+
+* Rows: `SYMBOL  Chg %  value` (value in the base currency, whole units, no currency
+  code; the total shows it). The symbol is no longer cut at 11 characters.
+* The width is computed **once** after the first cache read: longest symbol + Chg %
+  (8) + widest value + 2 cells of headroom (one digit and a separator) + border,
+  padding and scrollbar (6). Min 24, max 40 % of the terminal; the symbol column gives
+  way first. Owner: no resizing during the session — `r`, real-time, scope, sort and `p`
+  never change it. A value that outgrows its column is shown short (`1.2M`).
+* `[ui] list_width` (24..200) sets a fixed width instead. Without holdings the pane is
+  symbol + Chg % only (narrower than the fixed 40 of 0.3.x).
+
+## D-037 Privacy key `p` *(owner)* — 0.4.0
+
+* `p` masks holdings, values and the total as `•••`; prices and % stay visible; the top
+  bar shows `private`. Sorting by value still works while masked (the order is visible,
+  the amounts are not). `[ui] start_private = true` starts masked.
+* Footer order (D-029): `Private` sits after `Real-time`, before `Filter`; Info stays last.
+
+## D-038 Version 0.4.0 *(owner)*
+
+* D-032 … D-037. Version bumped in `pyproject.toml`, `asset_vwr/__init__.py` and the
+  asset_vwr component of `sbom.cdx.json` by hand (dependencies unchanged). New module
+  `portfolio.py`, tests in `tests/test_portfolio.py` and `tests/test_ui.py`.
+
+## D-039 Share of the portfolio in the list *(owner)* — 0.4.1
+
+* Last list column: value / total × 100 with one decimal (`15.3%`); `<0.1%` below
+  0.05 %; `?` when the value is not convertible; `-` without holdings. Relative to the
+  total in the top bar (converted values only), so the shares add up to 100 %.
+* No separate sort mode: share = value / the same total, so the order is identical.
+  The `value` sort is labelled `value/share`.
+* Privacy (`p`) masks the share too (owner: yes — it reveals the mix).
+* The list width (D-036) includes the share column (6 cells + 1).
+
+## D-040 Column header in the list *(owner)* — 0.4.1
+
+* Fixed (non-scrolling) header row above the list, aligned with the rows:
+  `Symbol  1D %  Value  Share`. The % header follows the scope (`5D %`, `1M %`).
+  Without holdings only `Symbol` and the % header.
+
+## D-041 Table view: selected asset only *(owner)* — 0.4.1
+
+* The all-assets overview table is **removed** (owner: it repeats the list; volumes
+  across assets are "not so interesting"). Supersedes the overview part of the table
+  view described in earlier decisions (D-011 table, D-017 table order, D-022 table
+  decimals still apply to the scope table).
+* The detail title became an info block, shown above table and chart:
+  name · type · exchange (cached quote) · currency · provider (provider symbol); price,
+  Chg % (scope), data age; position line `holdings × price = native ≈ base · n% of
+  portfolio` (same currency: no `≈` part); `FX <pair> <rate>` when a conversion was used.
+* The scope table takes the freed space and keeps Volume (owner).
+
+## D-042 Value and Value chg per scope *(owner)* — 0.4.1
+
+* Two scope-table columns: **Value** = current holdings × the scope's reference price
+  (`Ref`), in the base currency at today's fx rate (owner: "todays value of base
+  currency"); **Value chg** = today's value − Value, signed and coloured.
+* A snapshot with today's holdings, not a position history (there are no transactions).
+  Past fx moves are not included. `?` when not convertible, `-` without holdings,
+  `•••` when private.
+* Supersedes the "no change of a value" part of D-032 / D-035 for the scope table only.
+  The total still has no % change.
+
+## D-043 Version 0.4.1 *(owner: version chosen by the agent)*
+
+* D-039 … D-042 on top of 0.4.0. Version bumped in `pyproject.toml`,
+  `asset_vwr/__init__.py` and the asset_vwr component of `sbom.cdx.json`.
+
 ---
 
 ## Backlog (not decided)
@@ -511,4 +624,7 @@ choices made by the implementing agent within those constraints.
 * Collector daemon mode / systemd timer example.
 * UI-triggered fetch (would revisit D-003).
 * Normalised multi-asset comparison chart.
-* Portfolio quantities / value (would need config schema extension).
+* ~~Portfolio quantities / value~~ — done in 0.4.0 (D-032 … D-037).
+* Portfolio, next steps: cost basis, profit / loss, transactions, % change of the total
+  (own SQLite tables; owner: "needs more thoughts").
+* All-assets overview table behind a key (removed in 0.4.1, D-041).

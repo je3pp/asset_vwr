@@ -53,6 +53,7 @@ src/asset_vwr/
   models.py            Asset, Bar, Quote, ProviderConfig  <- the provider contract
   cache.py             SQLite schema + read/write helpers (WAL)
   analytics.py         pure functions: period stats, chart series, list sort, formatting
+  portfolio.py         pure functions: holdings value, fx conversion, total, list width (D-032..D-037)
   paths.py             XDG paths
   providers/
     __init__.py        REGISTRY + lazy loader ("name" or "module:Class")
@@ -88,8 +89,9 @@ docs/PROVIDERS.md      how to write a provider
 
 * **Add a provider:** follow docs/PROVIDERS.md; add to `REGISTRY`; add tests with
   mocked responses; document options in `config.example.toml` and README.
-* **Add a table column:** `analytics.Stats` + `compute_stats`, then
-  `ui/app.py::_render_table`; extend `tests/test_analytics.py`.
+* **Add a scope-table column:** `analytics.Stats` + `compute_stats`, then
+  `ui/app.py::_render_table` (columns added in `on_mount`); extend `tests/test_analytics.py`.
+  There is no all-assets table since 0.4.1 (D-041).
 * **Add a sort mode:** `analytics.SORT_MODES` / `SORT_LABELS` + `sort_indices`;
   config validation picks it up; extend `tests/test_analytics.py::test_sort_indices`.
 * **Add info to the `i` pop-up:** `ui/app.py::_setup_text` (snapshot at open, D-016).
@@ -105,6 +107,13 @@ docs/PROVIDERS.md      how to write a provider
   build SQLite URIs with `Path.as_uri()`, never by string formatting.
 * **CSV provider** (D-030): format rules live in `providers/csv_file.py::parse_csv`;
   keep docs/PROVIDERS.md "CSV files" (incl. "can / cannot") in sync with it.
+* **Holdings / values** (D-032 … D-037): logic in `portfolio.py` (no cache or provider
+  imports); `ui/app.py::_compute_values` builds values after each reload. Prices are never
+  converted, only values. Conversion: one configured fx pair, direct or inverse, no cross
+  rates. The left pane width is set once in `_size_list` and must not change during the
+  session. The list header (`portfolio.list_header`) must stay aligned with the rows.
+  Shares are relative to the total of *converted* values. Holdings are config only — do not store them in the cache; cost basis / P&L /
+  transactions need their own tables and a new decision.
 * **Add a time scope:** `analytics.SCOPES` (ordered narrow → wide; one scope for
   list, table and chart, D-014); handle it in `compute_stats`/`scope_start`.
 * Don't name App attributes after Textual DOM properties (`visible`, `display`,

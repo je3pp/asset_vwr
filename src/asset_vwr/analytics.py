@@ -13,6 +13,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .cache import Cache
 from .models import DAILY, Asset, Bar, ProviderConfig
+from .portfolio import Value, value_sort_key
 
 DAY = 86400
 
@@ -36,8 +37,11 @@ SCOPE_KEYS = list(SCOPES)
 # Sort modes of the left asset list, cycled with 's' (D-017).
 # config = order of [[assets]] in the config file; alpha = by symbol (case-insensitive);
 # best / worst = by Chg % of the current scope. Assets without data go last.
-SORT_MODES = ("config", "alpha", "best", "worst")
-SORT_LABELS = {"config": "", "alpha": "A-Z", "best": "best", "worst": "worst"}
+# value = by value in the base currency, largest first (D-035): then assets whose value
+# cannot be converted, then assets without holdings.
+SORT_MODES = ("config", "alpha", "best", "worst", "value")
+SORT_LABELS = {"config": "", "alpha": "A-Z", "best": "best", "worst": "worst",
+               "value": "value/share"}   # share = value / total: same order (D-039)
 
 
 @dataclass
@@ -52,12 +56,19 @@ class Stats:
     updated: Optional[int] = None       # UTC epoch of newest data point
     currency: str = ""
     name: str = ""
+    exchange: str = ""                  # from the cached quote, for the detail block (D-041)
 
 
 def sort_indices(assets: Sequence[Asset], stats: Dict[int, "Stats"], indices: Iterable[int],
-                 mode: str) -> List[int]:
-    """Order asset indices (into ``assets``) for the list. Ties keep config order."""
+                 mode: str, values: Optional[Dict[int, Optional["Value"]]] = None) -> List[int]:
+    """Order asset indices (into ``assets``) for the list. Ties keep config order.
+
+    ``values`` (index -> portfolio.Value or None) is needed for mode "value".
+    """
     idx = list(indices)
+    if mode == "value":
+        vals = values or {}
+        return sorted(idx, key=lambda i: value_sort_key(vals.get(i), i))
     if mode == "alpha":
         return sorted(idx, key=lambda i: (assets[i].symbol.lower(), i))
     if mode in ("best", "worst"):
@@ -95,6 +106,7 @@ def compute_stats(cache: Cache, asset: Asset, pcfg: Optional[ProviderConfig], sc
     if q:
         st.name = st.name or q.name
         st.currency = st.currency or q.currency
+        st.exchange = q.exchange or ""
 
     daily_last = cache.latest_bar(prov, asset.symbol, DAILY)
     intraday = pcfg.intraday_interval if pcfg else None

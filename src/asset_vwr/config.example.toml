@@ -5,12 +5,17 @@
 [general]
 # SQLite cache shared by collector and viewer. Default: ~/.cache/asset_vwr/cache.sqlite
 # cache_path = "~/.cache/asset_vwr/cache.sqlite"
+# Currency for asset values and the portfolio total (default "EUR"). Values in other
+# currencies are converted with the fx pairs configured below (EURUSD, EURCHF, ...).
+# base_currency = "EUR"
 
 [ui]
 detail_pane = "right"        # "right" (default) or "left"
 default_view = "table"       # "table" or "chart"
 default_scope = "1D"         # time scope for list, table and chart (+/-): 1D 5D 1M YTD 6M 1Y 5Y MAX
-default_sort = "config"      # asset list order ('s' cycles): config | alpha | best | worst
+default_sort = "config"      # asset list order ('s' cycles): config | alpha | best | worst | value
+# list_width = 50            # fixed left pane width (24..200); default: sized once at startup
+# start_private = false      # true: start with holdings / values masked ('p' toggles)
 realtime_interval = 10       # seconds between cache re-reads when real-time mode ('t') is on
 # 'n' opens a web search for the selected asset in the browser (no desktop: shows the URL).
 # news_url   = "https://www.google.com/search?q={query}"   # default; must contain {query}
@@ -35,6 +40,9 @@ backfill_days = { "1d" = 3650, "5m" = 59 }   # history fetched on first run (Yah
 # provider         provider name (default: first provider)
 # name, currency   optional display overrides
 # decimals         optional price decimals (default: automatic, 4 for fx)
+# holdings         optional number of units you hold (shares, coins, or for fx: units of
+#                  the base currency). Value = holdings x price, shown in base_currency.
+#                  No holdings = watch only (value "-").
 [[assets]]
 symbol = "SAP.DE"
 type = "stock"
@@ -50,6 +58,7 @@ provider = "yahoo"
 symbol = "AAPL"
 type = "stock"
 provider = "yahoo"
+holdings = 10                # example: 10 shares; value in USD converted to EUR via EURUSD
 
 [[assets]]
 symbol = "VWCE.DE"
@@ -63,6 +72,7 @@ provider_symbol = "BTC-EUR"
 name = "Bitcoin"
 type = "crypto"
 provider = "yahoo"
+# holdings = 0.25            # fractions are fine
 
 # FX pairs (Yahoo ticker: <BASE><QUOTE>=X). Price = quote currency per 1 unit of base,
 # e.g. EURUSD 1.08 = 1 EUR costs 1.08 USD. Yahoo reports no FX volume (shown as "-").

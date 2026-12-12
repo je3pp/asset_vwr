@@ -116,6 +116,35 @@ provider_symbol = "BTC-EUR"           # when the provider's symbol differs from 
 type = "crypto"
 ```
 
+### Holdings and values
+
+Give an asset a `holdings` line to see what your position is worth:
+
+```toml
+[general]
+base_currency = "EUR"                 # default; values and the total are shown in it
+
+[[assets]]
+symbol = "GOOG"
+type = "stock"
+holdings = 10                         # 10 shares; fractions are fine (0.25 BTC)
+```
+
+* **Value** = holdings × current price. Prices stay in their trading currency
+  (`183.45 USD`); only the value is converted to the base currency
+  (`10 × 183.45 USD = 1,702.10 EUR`).
+* **Conversion** uses the fx pairs in your config, read from the cache: `EURUSD`
+  (divide) or `USDEUR` (multiply). There are no cross rates through a third currency.
+  London prices quoted in pence (`GBp`/`GBX`) count as GBP / 100.
+* **No pair for a currency** (e.g. JPY without `EURJPY`): the value shows `?`, the
+  detail line says which pair is missing, and the asset is left out of the total.
+  CSV assets need a `currency` (asset or provider option) to get a value.
+* **FX holdings** are units of the base currency of the pair: `EURCHF` with
+  `holdings = 1000` means 1000 EUR, worth 1000 × rate in CHF.
+* No `holdings` = watch only: the value column shows `-`.
+* Holdings live in the config only; the cache is unchanged. Cost basis, profit / loss
+  and transactions are not part of 0.4.0.
+
 ### FX pairs
 
 FX comes from Yahoo too (ticker `<BASE><QUOTE>=X`); no extra provider or API key.
@@ -251,7 +280,8 @@ asset_vwr
 | `Space`        | toggle detail view: table ↔ chart                               |
 | `Tab` / `Shift+Tab` | move focus between the left and the right pane             |
 | `+` / `-`      | widen / narrow the time scope: 1D 5D 1M YTD 6M 1Y 5Y MAX        |
-| `s`            | sort the list: config order → A–Z → best → worst → config order |
+| `s`            | sort the list: config order → A–Z → best → worst → value → config order |
+| `p`            | privacy: mask holdings, values and the total (`•••`)            |
 | `/`            | filter the list by symbol or name; `Enter` back, `Esc` clears   |
 | `i`            | setup / info pop-up (`i`, `Esc` or `q` closes it)               |
 | `n`            | news: web search for the selected asset in your browser (see below) |
@@ -262,21 +292,53 @@ asset_vwr
 | `q`            | quit                                                            |
 
 One **time scope** applies everywhere: the % next to each asset in the list,
-the overview table, and the chart all use it, and it stays when you switch
+the scope table marker, and the chart all use it, and it stays when you switch
 between table and chart. The list title shows it (`Assets · 1M`).
 
 **Sorting** (`s`): *best* / *worst* sort by the Chg % of the current scope, so
 changing the scope re-sorts; assets without data go last. The selection stays
-on the same asset, the overview table uses the same order, and the filter and
-the sort combine. The list title shows the mode (`Assets · 1M · best`).
-Start-up order: `[ui] default_sort`.
+on the same asset, and the filter and the sort combine. The list title shows the
+mode (`Assets · 1M · best`).
+*value/share* sorts by value in the base currency, largest first (the share gives the
+same order); then assets whose value
+cannot be converted, then assets without holdings. Start-up order: `[ui] default_sort`.
+
+**Left pane:** a header row (`Symbol  1D %  Value  Share`; the % header follows the
+scope) and per asset: symbol, Chg % and — when any asset has holdings — the value in
+the base currency and its **share** of the portfolio total (`15.3%`, `<0.1%` for tiny
+positions, `?` if not convertible, `-` without holdings). Shares are relative to the
+total in the top bar, so they add up to 100 % of the converted positions. The pane width is computed **once at startup** from the content
+(full symbols, the widest value plus room to grow), at most 40 % of the terminal, and
+stays fixed for the session — `r`, real-time and sorting never change it. A value that
+outgrows its column switches to the short form (`1.2M`). `[ui] list_width = 50` sets a
+fixed width instead.
+
+**Detail pane, table view:** about the selected asset only.
+The block at the top shows name, type, exchange, currency and provider; the price
+with Chg % and data age; the position (`10 × 183.45 USD = 1,834.50 USD ≈ 1,702.10 EUR
+· 15.3% of portfolio`); and the fx rate used when the value was converted
+(`FX EURUSD 1.0778`). Below it, the **scope table** lists every scope with Ref, Change,
+Chg %, High, Low, Volume, **Value** and **Value chg**:
+
+* *Value* = your **current** holdings × the scope's reference price, in the base
+  currency at **today's** fx rate — "what my position would have been worth then".
+  It is a snapshot, not a history of your trades (there is none).
+* *Value chg* = today's value − that value.
+* Not convertible: `?`; no holdings: `-`.
+
+**Privacy** (`p`): masks holdings, values, shares, the position line, Value and
+Value chg and the total as `•••`, e.g. for screen
+sharing; prices and % stay visible and the top bar shows `private`.
+`[ui] start_private = true` starts masked.
 
 **Focus:** the right (detail) pane has the focus at start-up; `Tab` switches
 panes. The focused pane has the highlighted border, and the command palette's
 *Maximize* (`Ctrl+P`) maximizes it — `Esc` restores.
 
-The **top bar** shows scope, real-time state, data age and the time of the last
-cache read on the left, and the program version on the right.
+The **top bar** shows scope, real-time state, data age, the time of the last
+cache read and — when holdings are configured — the portfolio total
+(`total 123,456 EUR`, plus `(2 excl.)` for assets without a conversion) on the left,
+and the program version on the right.
 
 "Refresh" and "real-time" only re-read the cache. Data is as fresh as the last
 collector run — the top bar shows the data age. The **info pop-up** (`i`) shows

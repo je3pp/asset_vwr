@@ -6,6 +6,10 @@ Layout:  [ top bar: status ............................ asset_vwr vX.Y.Z ]   (D-
 CSS is inline (not a .tcss file) so the app also runs from a .pyz (D-007).
 One shared time scope drives the list, the table and the chart (D-014).
 Setup / info lives in a pop-up screen opened with 'i' (D-016).
+Holdings and values (D-032 ... D-037) come from the config and the cached prices; the left
+pane width is computed once at startup and stays fixed for the session (D-036).
+0.4.1: share column and header in the list (D-039, D-040); the table view shows the
+selected asset only: info block + scope table with Value / Value chg (D-041, D-042).
 """
 from __future__ import annotations
 
@@ -35,6 +39,10 @@ from ..analytics import (SCOPE_KEYS, SORT_LABELS, SORT_MODES, Stats, chart_serie
 from ..cache import Cache
 from ..config import Config
 from ..models import DAILY, Asset
+from ..portfolio import (PCT_WIDTH, PRIVATE, SHARE_WIDTH, ListLayout, Value, asset_value,
+                         build_rates, fit_value, fmt_holdings, fmt_share, fmt_signed_value,
+                         fmt_value, list_header, list_layout, rate_used, scope_value, share,
+                         total)
 
 CSS = """
 #topbar { dock: top; height: 1; background: $panel; }
@@ -46,6 +54,7 @@ CSS = """
 #left-title { text-style: bold; color: $accent; padding: 0 1; }
 #filter { display: none; height: 3; margin: 0 1; }
 #filter.visible { display: block; }
+#list-header { padding: 0 1; color: $text-muted; text-style: bold; }
 #assets { height: 1fr; min-height: 5; background: transparent; }
 #assets > ListItem { padding: 0 1; }
 #detail { width: 1fr; border: round $primary-darken-2; }
@@ -53,18 +62,20 @@ CSS = """
 #detail-title { padding: 0 1; height: auto; text-style: bold; }
 #switcher { height: 1fr; }
 #table-view { height: 1fr; }
-#overview { height: auto; max-height: 60%; }
 #scopes-title { padding: 1 1 0 1; text-style: bold; color: $accent; }
-#scopes { height: auto; }
+#scopes { height: 1fr; }
 #chart { height: 1fr; }
 """
 
 
-def _color_pct(v: Optional[float]) -> str:
+def _color_pct(v: Optional[float], width: int = 0) -> str:
+    """Coloured Chg %; ``width`` right-aligns it (padding outside the markup)."""
+    text = fmt_pct(v)
+    pad = " " * max(0, width - len(text))
     if v is None:
-        return "-"
+        return pad + text
     c = "green" if v > 0 else "red" if v < 0 else "white"
-    return f"[{c}]{fmt_pct(v)}[/]"
+    return f"{pad}[{c}]{text}[/]"
 
 
 class AssetList(ListView):
@@ -164,6 +175,7 @@ class AssetVwrApp(App):
         Binding("n", "news", "News"),
         Binding("r", "reload", "Refresh"),
         Binding("t", "toggle_realtime", "Real-time"),
+        Binding("p", "toggle_private", "Private"),   # mask holdings / values (D-037)
         Binding("slash", "filter", "Filter"),
         Binding("i", "info", "Info"),            # last: least important (D-029)
         Binding("escape", "clear_filter", "Clear filter", show=False),
@@ -188,6 +200,11 @@ class AssetVwrApp(App):
         self.filter_text = ""
         self.shown: List[int] = list(range(len(cfg.assets)))   # cfg.assets indices, list order
         self.stats: Dict[int, Stats] = {}
+        self.values: Dict[int, Optional[Value]] = {}   # None = no holdings configured
+        self.rates: Dict = {}                       # (base, quote) -> fx price (D-034)
+        self.total: Optional[float] = None          # portfolio total, base currency
+        self.private = cfg.ui.start_private
+        self.layout: Optional[ListLayout] = None   # left pane columns, fixed after startup (D-036)
         self.labels: List[Label] = []           # list row position -> label
         self.last_reload = 0.0
         self._focus_back: Optional[Widget] = None   # pane to refocus after the filter
@@ -198,14 +215,14 @@ class AssetVwrApp(App):
         left = Vertical(
             Label("", id="left-title"),
             Input(placeholder="filter symbol / name", id="filter"),
+            Label("", id="list-header"),
             AssetList(*self._list_items(), id="assets"),
             id="left",
         )
         detail = DetailPane(
             Static("", id="detail-title"),
             ContentSwitcher(
-                Vertical(
-                    DataTable(id="overview", cursor_type="row", zebra_stripes=True),
+                Vertical(                      # selected asset only (D-041)
                     Label("", id="scopes-title"),
                     DataTable(id="scopes", cursor_type="none", zebra_stripes=True),
                     id="table-view",
@@ -232,12 +249,10 @@ class AssetVwrApp(App):
     async def on_mount(self) -> None:
         self.sub_title = f"v{__version__}"
         self.query_one("#brand", Static).update(f"asset_vwr v{__version__}")
-        ov = self.query_one("#overview", DataTable)
-        ov.can_focus = False
-        ov.add_columns("Symbol", "Name", "Ccy", "Price", "Chg %", "High", "Low", "Volume", "Upd")
         sc = self.query_one("#scopes", DataTable)
         sc.can_focus = False
-        sc.add_columns("Scope", "Ref", "Change", "Chg %", "High", "Low", "Volume")
+        sc.add_columns("Scope", "Ref", "Change", "Chg %", "High", "Low", "Volume",
+                       f"Value {self.cfg.base_currency}", "Value chg")
         self.rt_timer = self.set_interval(self.cfg.ui.realtime_interval, self.action_reload, pause=True)
         self.query_one("#detail", DetailPane).focus()      # start focus: detail pane (D-019)
         await self.action_reload()
@@ -266,8 +281,33 @@ class AssetVwrApp(App):
                                                   self.scope)
                 except Exception as exc:  # corrupt/locked db should not kill the UI
                     self.notify(f"{a.symbol}: {exc}", severity="error")
-        await self._sync_list()       # best/worst order may change with new data
+        self._compute_values()
+        if self.layout is None:
+            self._size_list()         # once per session (D-036)
+        await self._sync_list()       # best/worst/value order may change with new data
         self._render_detail()
+
+    def _compute_values(self) -> None:
+        """Holdings x current price, converted with the cached fx pairs (D-033, D-034)."""
+        assets = self.cfg.assets
+        rates = build_rates(assets, {i: st.price for i, st in self.stats.items()})
+        self.rates = rates
+        self.values = {}
+        for i, a in enumerate(assets):
+            st = self.stats.get(i) or Stats()
+            self.values[i] = asset_value(a, st.price, st.currency or a.currency,
+                                         self.cfg.base_currency, rates)
+        self.total = total(self.values.values())[0]
+
+    def _size_list(self) -> None:
+        """Fix the left pane width from content (or [ui] list_width). Called once."""
+        vals = [v.base_value if v else None for v in self.values.values()]
+        held = [v for v in self.values.values() if v is not None]
+        if held and all(v.base_value is None for v in held):
+            vals = [0.0]              # holdings but nothing convertible yet: keep the column
+        self.layout = list_layout([a.symbol for a in self.cfg.assets], vals,
+                                  self.size.width, self.cfg.ui.list_width)
+        self.query_one("#left").styles.width = self.layout.width
 
     # ---------------------------------------------------------- list order
     def _compute_shown(self) -> List[int]:
@@ -278,7 +318,7 @@ class AssetVwrApp(App):
             if not needle or needle in a.symbol.lower() or needle in a.name.lower()
             or needle in ((self.stats.get(i) or Stats()).name or "").lower()
         ]
-        return sort_indices(self.cfg.assets, self.stats, idx, self.sort_mode)
+        return sort_indices(self.cfg.assets, self.stats, idx, self.sort_mode, self.values)
 
     async def _sync_list(self) -> None:
         """Bring the ListView in line with filter + sort. The selection follows the asset."""
@@ -305,13 +345,95 @@ class AssetVwrApp(App):
         f = f"  [dim]/{self.filter_text}[/]" if self.filter_text else ""
         n = f" {len(self.shown)}/{len(self.cfg.assets)}" if self.filter_text else ""
         self.query_one("#left-title", Label).update(f"Assets · {self.scope}{s}{n}{f}")
+        lay = self.layout or ListLayout(40, 11, 0)
+        sw, vw = lay.symbol, lay.value
+        self.query_one("#list-header", Label).update(escape(list_header(lay, self.scope)))
         for pos, lbl in enumerate(self.labels):
             if pos >= len(self.shown):
                 break
             i = self.shown[pos]
             st = self.stats.get(i)
-            chg = _color_pct(st.change_pct) if st else "-"
-            lbl.update(f"{self.cfg.assets[i].symbol:<11.11} {chg}")
+            chg = _color_pct(st.change_pct if st else None, PCT_WIDTH)
+            row = f"{escape(self.cfg.assets[i].symbol):<{sw}.{sw}} {chg}"
+            if vw:
+                row += " " + self._list_value(i, vw) + " " + self._list_share(i)
+            lbl.update(row)
+
+    def _list_share(self, i: int) -> str:
+        """Share cell: % of the portfolio total (D-039); masked when private."""
+        v = self.values.get(i)
+        if v is None:
+            text = "-"
+        elif self.private:
+            text = PRIVATE
+        elif v.base_value is None:
+            text = "?"
+        else:
+            text = fmt_share(share(v, self.total))
+        text = f"{text:>{SHARE_WIDTH}}"
+        return f"[dim]{text}[/]" if v is None or v.base_value is None else text
+
+    def _list_value(self, i: int, width: int) -> str:
+        """Value cell of the list: base currency, '?' if not convertible, '-' if no holdings."""
+        v = self.values.get(i)
+        if v is None:
+            text = "-"
+        elif self.private:
+            text = PRIVATE
+        elif v.base_value is None:
+            text = "?"
+        else:
+            text = fit_value(v.base_value, width)
+        text = f"{text:>{width}}"
+        return f"[dim]{text}[/]" if v is None or v.base_value is None else text
+
+    def _position_line(self) -> str:
+        """'10 × 183.45 USD = 1,834.50 USD ≈ 1,702.10 EUR · 15.3% of portfolio' (D-041)."""
+        v = self.values.get(self.selected)
+        a = self.asset
+        if v is None or a is None:
+            return ""
+        base = self.cfg.base_currency
+        ccy = v.currency or "?"
+        same = v.currency and v.currency.upper() == base
+        label = "[dim]Position[/]  "
+        price = f"{fmt_num(v.price, price_digits(a))} {ccy}"
+        if self.private:
+            right = f"{PRIVATE} {base}" if same else f"{PRIVATE} {ccy} ≈ {PRIVATE} {base}"
+            return f"{label}{PRIVATE} × {price} = {right} · {PRIVATE}"
+        if v.price is None:
+            return f"{label}{fmt_holdings(v.holdings)}  [dim](no price yet)[/]"
+        left = f"{label}{fmt_holdings(v.holdings)} × {price}"
+        if v.base_value is None:
+            return (f"{left} = {fmt_num(v.native, 2)} {ccy} ≈ [yellow]? {base}[/] "
+                    f"[dim]({v.reason})[/]")
+        pct = fmt_share(share(v, self.total))
+        if same:
+            return f"{left} = [b]{fmt_num(v.base_value, 2)} {base}[/] · {pct} of portfolio"
+        return (f"{left} = {fmt_num(v.native, 2)} {ccy} ≈ [b]{fmt_num(v.base_value, 2)} {base}[/]"
+                f" · {pct} of portfolio")
+
+    def _detail_block(self, a: Asset, st: Optional[Stats]) -> str:
+        """Info block of the selected asset, shown above table and chart (D-041)."""
+        name = (st.name if st else "") or a.name
+        ccy = (st.currency if st else "") or a.currency
+        remote = f" ({a.remote_symbol})" if a.remote_symbol != a.symbol else ""
+        parts = [a.type, (st.exchange if st else ""), ccy, f"{a.provider}{remote}"]
+        meta = " · ".join(escape(p) for p in parts if p)
+        lines = [f"[b]{escape(a.symbol)}[/]  {escape(name)}  [dim]{meta}[/]"]
+        price = fmt_num(st.price, price_digits(a)) if st else "-"
+        chg = _color_pct(st.change_pct) if st else "-"
+        age = fmt_age(st.updated) if st and st.updated else "-"
+        lines.append(f"[dim]Price[/]     [b]{price}[/] {ccy}   {chg} ({self.scope})   "
+                     f"[dim]data age {age}[/]")
+        pos = self._position_line()
+        if pos:
+            lines.append(pos)
+            v = self.values.get(self.selected)
+            fx = rate_used(v.currency, self.cfg.base_currency, self.rates) if v else None
+            if fx:
+                lines.append(f"[dim]FX[/]        {fx[0]} {fmt_num(fx[1], 4)}")
+        return "\n".join(lines)
 
     def _setup_text(self) -> str:
         """Content of the info pop-up: version, paths, providers + last run, asset types."""
@@ -346,6 +468,8 @@ class AssetVwrApp(App):
             types[a.type] = types.get(a.type, 0) + 1
         lines.append(f"[b]Assets[/] {len(self.cfg.assets)}: "
                      + ", ".join(f"{k} {v}" for k, v in sorted(types.items())))
+        held = sum(1 for a in self.cfg.assets if a.holdings is not None)
+        lines.append(f"holdings: {held} assets, base currency {self.cfg.base_currency}")
         return "\n".join(lines)
 
     def _render_detail(self) -> None:
@@ -359,11 +483,7 @@ class AssetVwrApp(App):
             title.update("No matching assets." if self.cfg.assets else
                          "No assets configured. Add [[assets]] entries to the config.")
         else:
-            name = (st.name if st else "") or a.name
-            ccy = (st.currency if st else "") or a.currency
-            price = fmt_num(st.price, price_digits(a)) if st else "-"
-            chg = _color_pct(st.change_pct) if st else "-"
-            title.update(f"{a.symbol}  {name}  [dim]{a.type} {ccy}[/]   {price}  {chg} ({self.scope})")
+            title.update(self._detail_block(a, st))
         self._render_status()
         if self.view == "table":
             self._render_table()
@@ -374,24 +494,20 @@ class AssetVwrApp(App):
         rt = f"[green]RT {self.cfg.ui.realtime_interval:g}s[/]" if self.realtime else "RT off"
         st = self.stats.get(self.selected)
         age = fmt_age(st.updated) if st and st.updated else "-"
+        tot, excluded = total(self.values.values())
+        extra = ""
+        if tot is not None:
+            amount = PRIVATE if self.private else fmt_value(tot)
+            excl = f" ({excluded} excl.)" if excluded else ""
+            extra = f" | total {amount} {self.cfg.base_currency}{excl}"
+        if self.private:
+            extra += " | [yellow]private[/]"
         self.query_one("#status", Static).update(
             f"scope {self.scope} | {rt} | data age {age} | "
-            f"read {time.strftime('%H:%M:%S', time.localtime(self.last_reload))}"
+            f"read {time.strftime('%H:%M:%S', time.localtime(self.last_reload))}{extra}"
         )
 
     def _render_table(self) -> None:
-        ov = self.query_one("#overview", DataTable)
-        ov.clear()
-        for i in self.shown:                       # same order as the list (D-017)
-            a = self.cfg.assets[i]
-            st = self.stats.get(i) or Stats()
-            d = price_digits(a)                    # 4 decimals for fx (D-022)
-            ov.add_row(a.symbol, ((st.name or a.name) or "")[:24], st.currency or a.currency,
-                       fmt_num(st.price, d), _color_pct(st.change_pct), fmt_num(st.high, d),
-                       fmt_num(st.low, d), fmt_volume(st.volume if has_volume(a) else None),
-                       fmt_age(st.updated))
-        if self.selected in self.shown:
-            ov.move_cursor(row=self.shown.index(self.selected))
         sc = self.query_one("#scopes", DataTable)
         sc.clear()
         a = self.asset
@@ -400,12 +516,29 @@ class AssetVwrApp(App):
             return
         pcfg = self.cfg.providers.get(a.provider)
         d = price_digits(a)
+        v = self.values.get(self.selected)
         for scope in SCOPE_KEYS:
             s = compute_stats(self.cache, a, pcfg, scope)
             marker = "> " if scope == self.scope else "  "
+            val, chg = self._scope_value_cells(v, s.ref)
             sc.add_row(marker + scope, fmt_num(s.ref, d), fmt_num(s.change, d),
                        _color_pct(s.change_pct), fmt_num(s.high, d), fmt_num(s.low, d),
-                       fmt_volume(s.volume if has_volume(a) else None))
+                       fmt_volume(s.volume if has_volume(a) else None), val, chg)
+
+    def _scope_value_cells(self, v: Optional[Value], ref: Optional[float]):
+        """Value at scope start (current holdings x Ref, today's fx) and the change since (D-042)."""
+        if v is None:
+            return "-", "-"
+        if self.private:
+            return PRIVATE, PRIVATE
+        if v.base_value is None:
+            return "?", "?"
+        start = scope_value(v, ref, self.cfg.base_currency, self.rates)
+        if start is None:
+            return "-", "-"
+        diff = v.base_value - start
+        c = "green" if diff > 0.5 else "red" if diff < -0.5 else "white"
+        return fmt_value(start), f"[{c}]{fmt_signed_value(diff)}[/]"
 
     def _render_chart(self) -> None:
         widget = self.query_one("#chart", PlotextPlot)
@@ -504,7 +637,7 @@ class AssetVwrApp(App):
             await self.action_reload()
 
     async def action_sort(self) -> None:
-        """'s' cycles the list order: config -> A-Z -> best -> worst -> config (D-017)."""
+        """'s' cycles the list order: config -> A-Z -> best -> worst -> value -> config (D-017, D-035)."""
         self.sort_mode = SORT_MODES[(SORT_MODES.index(self.sort_mode) + 1) % len(SORT_MODES)]
         await self._sync_list()
         self._render_detail()
@@ -549,6 +682,12 @@ class AssetVwrApp(App):
         except Exception:
             copied = False
         self.push_screen(NoBrowserScreen(url, copied))
+
+    def action_toggle_private(self) -> None:
+        """'p' masks holdings, values, shares and the total; prices and % stay visible (D-037)."""
+        self.private = not self.private
+        self._render_list()
+        self._render_detail()
 
     def action_toggle_realtime(self) -> None:
         self.realtime = not self.realtime

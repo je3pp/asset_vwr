@@ -1,6 +1,6 @@
 """asset_vwr - terminal asset watcher."""
 
-__version__ = "0.3.3"
+__version__ = "0.4.1"
 # Copyright holder, shown in the info pop-up ('i', D-025). A test keeps __copyright__
 # identical to the copyright line in LICENSE.
 __author__ = "Javor Evstatiev"

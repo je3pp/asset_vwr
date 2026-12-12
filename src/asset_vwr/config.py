@@ -14,6 +14,7 @@ else:  # pragma: no cover - exercised on 3.9/3.10
 from .models import ASSET_TYPES, DAILY, Asset, ProviderConfig
 from .news import DEFAULT_NEWS_QUERY, DEFAULT_NEWS_URL, check_query_template
 from .paths import default_cache_path, default_config_path
+from .portfolio import DEFAULT_BASE_CURRENCY, fx_pair
 
 
 class ConfigError(Exception):
@@ -25,10 +26,12 @@ class UIConfig:
     detail_pane: str = "right"         # "right" (default) or "left"
     default_view: str = "table"        # "table" or "chart"
     default_scope: str = "1D"          # shared table/chart/list scope (D-014)
-    default_sort: str = "config"       # asset list order: config | alpha | best | worst (D-017)
+    default_sort: str = "config"       # asset list order: config | alpha | best | worst | value (D-017, D-035)
     realtime_interval: float = 10.0    # seconds between cache re-reads in real-time mode
     news_url: str = DEFAULT_NEWS_URL       # 'n' search URL, must contain {query} (D-024)
     news_query: str = DEFAULT_NEWS_QUERY   # 'n' search text: {name} {symbol} {provider_symbol} {type}
+    list_width: Optional[int] = None   # fixed left pane width; None = sized at startup (D-036)
+    start_private: bool = False        # start with holdings / values masked ('p', D-037)
 
 
 @dataclass
@@ -38,6 +41,7 @@ class Config:
     providers: Dict[str, ProviderConfig]
     assets: List[Asset]
     ui: UIConfig = field(default_factory=UIConfig)
+    base_currency: str = DEFAULT_BASE_CURRENCY   # values and the total are shown in it (D-033)
 
     def assets_for(self, provider: str) -> List[Asset]:
         return [a for a in self.assets if a.provider == provider]
@@ -61,6 +65,10 @@ def load_config(path: Union[str, Path, None] = None) -> Config:
 def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
     general = data.get("general", {})
     cache_path = Path(general["cache_path"]).expanduser() if general.get("cache_path") else default_cache_path()
+    base_currency = general.get("base_currency", DEFAULT_BASE_CURRENCY)
+    if not (isinstance(base_currency, str) and len(base_currency) == 3 and base_currency.isalpha()):
+        raise ConfigError("[general] base_currency must be a 3-letter currency code, e.g. \"EUR\"")
+    base_currency = base_currency.upper()
 
     providers: Dict[str, ProviderConfig] = {}
     for name, pdata in (data.get("providers") or {}).items():
@@ -96,6 +104,11 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
         if decimals is not None and (isinstance(decimals, bool) or not isinstance(decimals, int)
                                      or not 0 <= decimals <= 10):
             raise ConfigError(f"asset {a['symbol']}: decimals must be an integer 0..10")
+        holdings = a.get("holdings")
+        if holdings is not None:
+            if isinstance(holdings, bool) or not isinstance(holdings, (int, float)) or holdings < 0:
+                raise ConfigError(f"asset {a['symbol']}: holdings must be a number >= 0")
+            holdings = float(holdings)
         key = (prov, a["symbol"])
         if key in seen:
             raise ConfigError(f"asset {a['symbol']} configured twice for provider {prov}")
@@ -109,8 +122,12 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
                 provider_symbol=a.get("provider_symbol", ""),
                 currency=a.get("currency", ""),
                 decimals=decimals,
+                holdings=holdings,
             )
         )
+        if atype == "fx" and holdings is not None and fx_pair(assets[-1]) is None:
+            raise ConfigError(f"asset {a['symbol']}: fx holdings need a symbol or provider_symbol "
+                              f"like EURCHF or EURCHF=X (base currency first)")
 
     u = data.get("ui", {})
     ui = UIConfig(
@@ -123,6 +140,8 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
         realtime_interval=float(u.get("realtime_interval", 10)),
         news_url=str(u.get("news_url", UIConfig.news_url)),
         news_query=str(u.get("news_query", UIConfig.news_query)),
+        list_width=u.get("list_width"),
+        start_private=u.get("start_private", False),
     )
     if ui.detail_pane not in ("left", "right"):
         raise ConfigError("[ui] detail_pane must be 'left' or 'right'")
@@ -142,5 +161,11 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
         raise ConfigError(f"[ui] news_query: {err}")
     if ui.realtime_interval < 1:
         raise ConfigError("[ui] realtime_interval must be >= 1 second")
+    lw = ui.list_width
+    if lw is not None and (isinstance(lw, bool) or not isinstance(lw, int) or not 24 <= lw <= 200):
+        raise ConfigError("[ui] list_width must be an integer 24..200")
+    if not isinstance(ui.start_private, bool):
+        raise ConfigError("[ui] start_private must be true or false")
 
-    return Config(path=path, cache_path=cache_path, providers=providers, assets=assets, ui=ui)
+    return Config(path=path, cache_path=cache_path, providers=providers, assets=assets, ui=ui,
+                  base_currency=base_currency)

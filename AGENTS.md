@@ -68,7 +68,8 @@ src/asset_vwr/
   ui/app.py            Textual app: top bar, AssetList, DetailPane, InfoScreen ('i' pop-up),
                        bindings, rendering, fetch / edit actions
   ui/edit.py           EditScreen ('e', D-044)
-  ui/dialogs.py        ConfirmScreen (y/n), FetchScreen (collector output, D-046)
+  ui/dialogs.py        ConfirmScreen (y/n), FetchScreen (collector output, D-046),
+                       FetchMenuScreen (click on "f,F Fetch (all)", D-053)
 tests/                 pytest; fakeprov.py is a test provider; no network
 docs/DECISIONS.md      decision log (ADR-style)
 docs/PROVIDERS.md      how to write a provider
@@ -132,6 +133,12 @@ docs/PROVIDERS.md      how to write a provider
   `FetchRun`; the app keeps one `fetch_run`. Tests use `[general] collector_cmd` with
   `python -c ...` (or `-m asset_vwr.collector` with `PYTHONPATH` = tests + src) — never
   the network.
+* **Footer hints** (D-029, D-053): order of `AssetVwrApp.BINDINGS` with `show=True`
+  (checked by `test_footer_order_info_last`). Must fit in about 135 columns with the
+  `^p palette` hint. Combined hints (`+,- Scope`, `f,F Fetch (all)`) are bindings on
+  click-only keys (`CLICK_SCOPE`, `CLICK_FETCH`) because a footer click sends the hint's
+  key; the real keys are bound with `show=False`. Test clicks with `pilot.click` on the
+  `FooterKey` (see `tests/test_edit_ui.py`).
 * **Add a time scope:** `analytics.SCOPES` (ordered narrow → wide; one scope for
   list, table and chart, D-014); handle it in `compute_stats`/`scope_start`.
 * Don't name App attributes after Textual DOM properties (`visible`, `display`,

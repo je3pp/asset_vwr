@@ -2,6 +2,8 @@
 
 * ``ConfirmScreen``  yes / no question; ``y`` / ``Enter`` = yes, ``n`` / ``Esc`` = no.
 * ``FetchScreen``    live output of a collector run started with ``f`` / ``F`` (D-046).
+* ``FetchMenuScreen`` Selected / All / Cancel, opened by a click on the footer hint
+  "f,F Fetch (all)" (0.5.1, D-053).
 
 CSS is inline (no .tcss file) so the viewer also runs from a .pyz (D-007).
 """
@@ -9,9 +11,9 @@ from __future__ import annotations
 
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Vertical
+from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Label, Log, Static
+from textual.widgets import Button, Label, Log, Static
 
 from ..fetch import FetchRun
 
@@ -43,6 +45,53 @@ class ConfirmScreen(ModalScreen):
 
     def action_answer(self, yes: bool) -> None:
         self.dismiss(yes)
+
+
+class FetchMenuScreen(ModalScreen):
+    """Mouse entry to fetching (D-053). Dismisses with "selected", "all" or None.
+
+    Keys work too: ``f`` / ``s`` = selected, ``F`` / ``a`` = all, ``Esc`` / ``n`` / ``q`` = cancel.
+    """
+
+    DEFAULT_CSS = """
+    FetchMenuScreen { align: center middle; }
+    #fmenu-box { width: auto; min-width: 44; max-width: 90; height: auto;
+                 border: round $accent; background: $surface; padding: 0 1; }
+    #fmenu-title { text-style: bold; color: $accent; }
+    #fmenu-text { padding: 1 0; }
+    #fmenu-buttons { height: auto; width: auto; }
+    #fmenu-buttons Button { margin: 0 1 0 0; }
+    """
+    BINDINGS = [Binding("f,s", "choose('selected')", "Selected"),
+                Binding("F,shift+f,a", "choose('all')", "All"),
+                Binding("escape,n,q", "choose(None)", "Cancel")]
+
+    def __init__(self, symbol, n_assets: int):
+        super().__init__()
+        self.symbol = symbol
+        self.n_assets = n_assets
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="fmenu-box"):
+            yield Label("Fetch", id="fmenu-title")
+            yield Static("Run asset_vwr-collect now for the selected asset or for all "
+                         f"{self.n_assets} assets.", id="fmenu-text")
+            with Horizontal(id="fmenu-buttons"):
+                yield Button(f"Selected ({self.symbol})" if self.symbol else "Selected",
+                             id="fmenu-selected", variant="primary",
+                             disabled=self.symbol is None)
+                yield Button("All", id="fmenu-all")
+                yield Button("Cancel", id="fmenu-cancel")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss({"fmenu-selected": "selected", "fmenu-all": "all"}.get(event.button.id))
+
+    def action_choose(self, choice) -> None:
+        if choice == "selected" and self.symbol is None:
+            self.app.bell()
+            return
+        self.dismiss(choice)
 
 
 class FetchScreen(ModalScreen):

@@ -723,12 +723,38 @@ choices made by the implementing agent within those constraints.
   Footer: Quit, Table/Chart, +Scope, -Scope, Sort, News, Refresh, Fetch, Fetch all,
   Real-time, Private, Filter, Edit, Info (Info stays last, D-029).
 
-## D-052 Compact footer without palette hint *(agent)* — 0.5.0
+## D-052 Compact footer without palette hint *(agent)* — 0.5.0 — superseded by D-053
 
 * With 14 hints the default footer cut off Edit and Info even at 140 columns.
   `Footer(compact=True, show_command_palette=False)`: all hints fit at about 140
   columns; on narrower terminals the right-most (least important) hints are cut, as
   D-029 intends. The command palette still opens with `ctrl+p`, it is just not shown.
+
+## D-053 Shorter footer, combined hints, palette hint back *(owner)* — 0.5.1
+
+* Owner: the `^p palette` hint should stay in the lower right corner. To make room
+  (option A of three: shorten labels / drop hints / accept cut-off / move to top bar):
+  `View` (was Table/Chart), `+,- Scope` (was +Scope, -Scope), `f,F Fetch (all)` (was
+  Fetch, Fetch all), `RealTime` (was Real-time). Labels chosen by the owner. Order:
+  Quit, View, Scope, Sort, News, Refresh, Fetch (all), RealTime, Private, Filter, Edit,
+  Info, then `^p palette`. About 135 columns; narrower cuts from the right (D-029).
+  `Footer(compact=True)`, palette hint shown.
+* **Mouse** (owner: "mouse navigation is a nice feature"). A Textual footer click sends
+  the hint's key, so one hint can run only one action. Option 1 chosen (over separate
+  hints, which do not fit, and click-position hit tests, which need Textual internals):
+  * The two combined hints are separate bindings on click-only keys `f19` / `f20`
+    (`CLICK_SCOPE`, `CLICK_FETCH` in `ui/app.py`) with `key_display` `+,-` / `f,F`;
+    the real keys `+` `-` `f` `F` are bound with `show=False` and behave as before.
+  * Click on `+,- Scope` → `scope_cycle`: next scope, MAX wraps to 1D. The keys still
+    stop at the ends (no wrap), so the keyboard never jumps from MAX to 1D.
+  * Click on `f,F Fetch (all)` → `FetchMenuScreen` (`ui/dialogs.py`): buttons Selected
+    / All / Cancel (keys f / F / Esc too). `All` starts at once — choosing it is the
+    confirmation; the `F` key keeps its y/n (D-046).
+  * Not clickable (owner: leave as it is): the scope in the list header.
+* Value column and scope (owner question, no change): the list's Value is today's value
+  (holdings × current price, D-033) and does not depend on the scope; sort by value is
+  scope-independent (D-035). Per-scope values are in the scope table (D-042).
+* Version 0.5.1 (owner), on top of the pushed 0.5.0.
 
 ---
 

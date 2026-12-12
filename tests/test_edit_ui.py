@@ -315,3 +315,94 @@ def test_fetch_real_collector_updates_viewer(tmp_path, monkeypatch):
         assert app.stats[1].price is None                              # only AAA fetched
 
     _run(app, script)
+
+
+# ------------------------------------------------------------ 0.5.1 footer clicks (D-053)
+def _footer_key(app, description):
+    from textual.widgets._footer import FooterKey
+    for k in app.screen.query(FooterKey):
+        if k.description == description:
+            return k
+    raise AssertionError(f"no footer hint {description!r}")
+
+
+def test_footer_click_scope_cycles_with_wrap(tmp_path):
+    p = _write_cfg(tmp_path)
+    cfg = load_config(p)
+    collector.run(cfg)
+    app = AssetVwrApp(cfg)
+
+    async def script(pilot):
+        assert app.scope == "1D"
+        await pilot.click(_footer_key(app, "Scope"))
+        await pilot.pause()
+        assert app.scope == "5D"
+        await pilot.press("minus")                                    # keys unchanged
+        await pilot.pause()
+        assert app.scope == "1D"
+        await pilot.press(*["plus"] * 10)                              # keys stop at MAX
+        await pilot.pause()
+        assert app.scope == "MAX"
+        await pilot.click(_footer_key(app, "Scope"))                   # click wraps
+        await pilot.pause()
+        assert app.scope == "1D"
+        # palette hint is back at the right (D-053), all hints fit at 140 columns
+        from textual.widgets._footer import FooterKey
+        keys = list(app.screen.query(FooterKey))
+        assert "-command-palette" in keys[-1].classes
+        right = max(k.region.right for k in keys)
+        assert right <= 140 and _footer_key(app, "Info").region.width > 0
+        assert _footer_key(app, "Info").region.right <= keys[-1].region.x
+
+    _run(app, script)
+
+
+def test_footer_click_fetch_menu(tmp_path):
+    from asset_vwr.ui.dialogs import FetchMenuScreen
+    p = _write_cfg(tmp_path, collector_cmd=[sys.executable, "-c", ECHO])
+    cfg = load_config(p)
+    app = AssetVwrApp(cfg)
+
+    async def script(pilot):
+        await pilot.click(_footer_key(app, "Fetch (all)"))
+        await pilot.pause()
+        assert isinstance(app.screen, FetchMenuScreen)
+        await pilot.click("#fmenu-cancel")
+        await pilot.pause()
+        assert not isinstance(app.screen, FetchMenuScreen) and app.fetch_run is None
+        await pilot.click(_footer_key(app, "Fetch (all)"))
+        await pilot.pause()
+        await pilot.click("#fmenu-selected")
+        await pilot.pause()
+        assert isinstance(app.screen, FetchScreen)
+        run = app.fetch_run
+        assert await _wait(pilot, lambda: not run.running)
+        assert run.args[-2:] == ["-a", "AAA"] and run.ok
+        await pilot.press("escape")
+        await pilot.pause()
+        await pilot.click(_footer_key(app, "Fetch (all)"))
+        await pilot.pause()
+        await pilot.click("#fmenu-all")                                # no second y/n
+        await pilot.pause()
+        assert isinstance(app.screen, FetchScreen)
+        run = app.fetch_run
+        assert await _wait(pilot, lambda: not run.running)
+        assert "-a" not in run.args and run.ok
+        await pilot.press("escape")
+        await pilot.pause()
+        await pilot.click(_footer_key(app, "Fetch (all)"))             # keys in the pop-up
+        await pilot.pause()
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not isinstance(app.screen, FetchMenuScreen)
+        await pilot.press("f")                                         # f / F keys unchanged
+        await pilot.pause()
+        assert isinstance(app.screen, FetchScreen)
+        assert await _wait(pilot, lambda: not app.fetch_run.running)
+        await pilot.press("escape")
+        await pilot.pause()
+        await pilot.press("F")
+        await pilot.pause()
+        assert isinstance(app.screen, ConfirmScreen)
+
+    _run(app, script)

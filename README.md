@@ -298,6 +298,18 @@ asset_vwr
 | `Esc`          | restore a maximized pane                                        |
 | `q`            | quit                                                            |
 
+**Footer and mouse** (0.5.1): the footer shows the main keys; `+,- Scope` and
+`f,F Fetch (all)` each stand for two keys. Every hint can be clicked:
+
+* `+,- Scope` steps to the next scope and wraps from MAX back to 1D
+  (the `+` / `-` keys stop at the ends).
+* `f,F Fetch (all)` opens a small pop-up: **Selected**, **All** or **Cancel**
+  (`All` starts at once, without the extra y/n of `F`).
+* `^p palette` (far right) opens the command palette.
+
+All hints fit in about 135 columns; on narrower terminals the right-most ones
+(Info, Edit, …) are cut off first, but their keys still work.
+
 One **time scope** applies everywhere: the % next to each asset in the list,
 the scope table marker, and the chart all use it, and it stays when you switch
 between table and chart. The list title shows it (`Assets · 1M`).

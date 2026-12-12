@@ -12,6 +12,7 @@ pane width is computed once at startup and stays fixed for the session (D-036).
 selected asset only: info block + scope table with Value / Value chg (D-041, D-042).
 0.5.0: 'e' edit screen for the assets in config.toml (D-044 ... D-050, ui/edit.py);
 'f' / 'F' start the collector as a separate process and show its output (D-046).
+0.5.1: shorter footer with combined hints "+,- Scope" and "f,F Fetch (all)" (D-053).
 """
 from __future__ import annotations
 
@@ -46,8 +47,14 @@ from ..portfolio import (PCT_WIDTH, PRIVATE, SHARE_WIDTH, ListLayout, Value, ass
                          build_rates, fit_value, fmt_holdings, fmt_share, fmt_signed_value,
                          fmt_value, list_header, list_layout, rate_used, scope_value, share,
                          total)
-from .dialogs import ConfirmScreen, FetchScreen
+from .dialogs import ConfirmScreen, FetchMenuScreen, FetchScreen
 from .edit import EditScreen
+
+# Click-only keys of the combined footer hints (D-053). A footer click sends the hint's
+# key (Textual FooterKey.on_mouse_down -> simulate_key); these keys are not on normal
+# keyboards, so typing never reaches them by accident.
+CLICK_SCOPE = "f19"
+CLICK_FETCH = "f20"
 
 CSS = """
 #topbar { dock: top; height: 1; background: $panel; }
@@ -173,15 +180,20 @@ class AssetVwrApp(App):
     # and keys typed into the filter Input reach the Input first (D-019).
     BINDINGS = [
         Binding("q", "quit", "Quit"),
-        Binding("space", "toggle_view", "Table/Chart"),
-        Binding("plus,equals_sign", "scope(1)", "+Scope"),
-        Binding("minus", "scope(-1)", "-Scope"),
+        Binding("space", "toggle_view", "View"),            # table / chart
+        # "+,- Scope" is one footer hint (D-053). The keys stop at 1D / MAX; the hint has its
+        # own click-only key (a footer click sends the hint's key), which cycles with wrap.
+        Binding("plus,equals_sign", "scope(1)", "+Scope", show=False),
+        Binding("minus", "scope(-1)", "-Scope", show=False),
+        Binding(CLICK_SCOPE, "scope_cycle", "Scope", key_display="+,-"),
         Binding("s", "sort", "Sort"),
         Binding("n", "news", "News"),
         Binding("r", "reload", "Refresh"),
-        Binding("f", "fetch", "Fetch"),              # collector for the selected asset (D-046)
-        Binding("F,shift+f", "fetch_all", "Fetch all", key_display="F"),   # all, after a y/n
-        Binding("t", "toggle_realtime", "Real-time"),
+        Binding("f", "fetch", "Fetch", show=False),  # collector for the selected asset (D-046)
+        Binding("F,shift+f", "fetch_all", "Fetch all", key_display="F", show=False),  # asks y/n
+        # one hint "f,F Fetch (all)"; a click opens a Selected / All / Cancel pop-up (D-053)
+        Binding(CLICK_FETCH, "fetch_menu", "Fetch (all)", key_display="f,F"),
+        Binding("t", "toggle_realtime", "RealTime"),
         Binding("p", "toggle_private", "Private"),   # mask holdings / values (D-037)
         Binding("slash", "filter", "Filter"),
         Binding("e", "edit", "Edit"),                # edit screen for the assets (D-044)
@@ -244,8 +256,8 @@ class AssetVwrApp(App):
         )
         panes = [left, detail] if self.cfg.ui.detail_pane == "right" else [detail, left]
         yield Horizontal(*panes, id="main")
-        # compact + no palette hint so all 14 hints fit in 100 columns (D-052); ctrl+p still works
-        yield Footer(compact=True, show_command_palette=False)
+        # compact; 12 hints + the ^p palette hint fit in about 135 columns (D-053)
+        yield Footer(compact=True)
 
     def _list_items(self) -> List[ListItem]:
         self.labels = []
@@ -640,6 +652,12 @@ class AssetVwrApp(App):
             "chart" if self.view == "chart" else "table-view")
         self._render_detail()
 
+    async def action_scope_cycle(self) -> None:
+        """Click on the "+,- Scope" footer hint: next scope, MAX wraps to 1D (D-053)."""
+        i = SCOPE_KEYS.index(self.scope)
+        self.scope = SCOPE_KEYS[(i + 1) % len(SCOPE_KEYS)]
+        await self.action_reload()
+
     async def action_scope(self, step: int) -> None:
         """'+' widens, '-' narrows the shared scope (list, table and chart)."""
         i = SCOPE_KEYS.index(self.scope)
@@ -761,6 +779,23 @@ class AssetVwrApp(App):
             self.notify("No asset selected.", severity="warning")
             return
         self.start_fetch([a.symbol], a.symbol)
+
+    def action_fetch_menu(self) -> None:
+        """Click on the "f,F Fetch (all)" footer hint: Selected / All / Cancel (D-053).
+
+        "All" starts at once: choosing it in this pop-up is the confirmation.
+        """
+        if self._fetch_busy() or self._collector() is None:
+            return
+        a = self.asset
+
+        def done(choice: Optional[str]) -> None:
+            if choice == "selected" and a is not None:
+                self.start_fetch([a.symbol], a.symbol)
+            elif choice == "all":
+                self.start_fetch(None, "all assets")
+
+        self.push_screen(FetchMenuScreen(a.symbol if a else None, len(self.cfg.assets)), done)
 
     def action_fetch_all(self) -> None:
         """'F': fetch all assets, after a confirmation (Yahoo rate-limits busy clients)."""

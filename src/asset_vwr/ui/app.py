@@ -13,6 +13,8 @@ selected asset only: info block + scope table with Value / Value chg (D-041, D-0
 0.5.0: 'e' edit screen for the assets in config.toml (D-044 ... D-050, ui/edit.py);
 'f' / 'F' start the collector as a separate process and show its output (D-046).
 0.5.1: shorter footer with combined hints "+,- Scope" and "f,F Fetch (all)" (D-053).
+0.5.2: the list shows the symbol or the name ('l', click on the column header,
+[ui] list_label / name_width; D-054).
 """
 from __future__ import annotations
 
@@ -44,9 +46,9 @@ from ..config import Config, ConfigError, load_config
 from ..fetch import FetchRun, collector_args, find_collector
 from ..models import DAILY, Asset
 from ..portfolio import (PCT_WIDTH, PRIVATE, SHARE_WIDTH, ListLayout, Value, asset_value,
-                         build_rates, fit_value, fmt_holdings, fmt_share, fmt_signed_value,
-                         fmt_value, list_header, list_layout, rate_used, scope_value, share,
-                         total)
+                         build_rates, fit_label, fit_value, fmt_holdings, fmt_share,
+                         fmt_signed_value, fmt_value, list_header, list_layout, rate_used,
+                         scope_value, share, total)
 from .dialogs import ConfirmScreen, FetchMenuScreen, FetchScreen
 from .edit import EditScreen
 
@@ -88,6 +90,13 @@ def _color_pct(v: Optional[float], width: int = 0) -> str:
         return pad + text
     c = "green" if v > 0 else "red" if v < 0 else "white"
     return f"{pad}[{c}]{text}[/]"
+
+
+class ListHeader(Label):
+    """Column header above the list. A click switches symbol / name, like 'l' (D-054)."""
+
+    async def on_click(self) -> None:
+        await self.app.run_action("toggle_label")
 
 
 class AssetList(ListView):
@@ -199,6 +208,8 @@ class AssetVwrApp(App):
         Binding("e", "edit", "Edit"),                # edit screen for the assets (D-044)
         Binding("i", "info", "Info"),            # last: least important (D-029)
         Binding("escape", "clear_filter", "Clear filter", show=False),
+        # no footer hint (footer is full, D-053); in Info, README and the palette (D-054)
+        Binding("l", "toggle_label", "Symbol / name", show=False),
         # Navigation works whichever pane has focus; AssetList's own bindings win when it has it.
         Binding("j,down", "cursor(1)", "Down", show=False),
         Binding("k,up", "cursor(-1)", "Up", show=False),
@@ -224,6 +235,7 @@ class AssetVwrApp(App):
         self.rates: Dict = {}                       # (base, quote) -> fx price (D-034)
         self.total: Optional[float] = None          # portfolio total, base currency
         self.private = cfg.ui.start_private
+        self.list_label = cfg.ui.list_label    # "symbol" | "name"; 'l' toggles (D-054)
         self.layout: Optional[ListLayout] = None   # left pane columns, fixed after startup (D-036)
         self.labels: List[Label] = []           # list row position -> label
         self.last_reload = 0.0
@@ -236,7 +248,7 @@ class AssetVwrApp(App):
         left = Vertical(
             Label("", id="left-title"),
             Input(placeholder="filter symbol / name", id="filter"),
-            Label("", id="list-header"),
+            ListHeader("", id="list-header"),
             AssetList(*self._list_items(), id="assets"),
             id="left",
         )
@@ -327,7 +339,8 @@ class AssetVwrApp(App):
         held = [v for v in self.values.values() if v is not None]
         if held and all(v.base_value is None for v in held):
             vals = [0.0]              # holdings but nothing convertible yet: keep the column
-        self.layout = list_layout([a.symbol for a in self.cfg.assets], vals,
+        labels = self._labels()
+        self.layout = list_layout([labels[i] for i in range(len(self.cfg.assets))], vals,
                                   self.size.width, self.cfg.ui.list_width)
         self.query_one("#left").styles.width = self.layout.width
 
@@ -340,7 +353,22 @@ class AssetVwrApp(App):
             if not needle or needle in a.symbol.lower() or needle in a.name.lower()
             or needle in ((self.stats.get(i) or Stats()).name or "").lower()
         ]
-        return sort_indices(self.cfg.assets, self.stats, idx, self.sort_mode, self.values)
+        return sort_indices(self.cfg.assets, self.stats, idx, self.sort_mode, self.values,
+                            self._labels())
+
+    def _labels(self) -> Dict[int, str]:
+        """Text of the list's first column per asset index (D-054): the symbol, or the
+        name (config name, else the cached provider name, else the symbol) capped at
+        [ui] name_width."""
+        assets = self.cfg.assets
+        if self.list_label != "name":
+            return {i: a.symbol for i, a in enumerate(assets)}
+        out = {}
+        for i, a in enumerate(assets):
+            st = self.stats.get(i)
+            name = a.name or (st.name if st else "") or a.symbol
+            out[i] = fit_label(name, self.cfg.ui.name_width)
+        return out
 
     async def _sync_list(self) -> None:
         """Bring the ListView in line with filter + sort. The selection follows the asset."""
@@ -369,14 +397,19 @@ class AssetVwrApp(App):
         self.query_one("#left-title", Label).update(f"Assets · {self.scope}{s}{n}{f}")
         lay = self.layout or ListLayout(40, 11, 0)
         sw, vw = lay.symbol, lay.value
-        self.query_one("#list-header", Label).update(escape(list_header(lay, self.scope)))
+        head = "Name" if self.list_label == "name" else "Symbol"
+        self.query_one("#list-header", Label).update(escape(list_header(lay, self.scope, head)))
+        texts = self._labels()
         for pos, lbl in enumerate(self.labels):
             if pos >= len(self.shown):
                 break
             i = self.shown[pos]
             st = self.stats.get(i)
             chg = _color_pct(st.change_pct if st else None, PCT_WIDTH)
-            row = f"{escape(self.cfg.assets[i].symbol):<{sw}.{sw}} {chg}"
+            text = texts[i]
+            if len(text) > sw:                   # pane narrower than the label
+                text = fit_label(text, sw) if self.list_label == "name" else text[:sw]
+            row = f"{escape(f'{text:<{sw}}')} {chg}"
             if vw:
                 row += " " + self._list_value(i, vw) + " " + self._list_share(i)
             lbl.update(row)
@@ -492,6 +525,12 @@ class AssetVwrApp(App):
                      + ", ".join(f"{k} {v}" for k, v in sorted(types.items())))
         held = sum(1 for a in self.cfg.assets if a.holdings is not None)
         lines.append(f"holdings: {held} assets, base currency {self.cfg.base_currency}")
+        lines.append("")
+        lines.append("[b]More keys[/] (not in the footer)")
+        lines.append(f"  l       list shows symbol / name (now: {self.list_label}; "
+                     "also: click the column header)")
+        lines.append("  Tab     switch focus between the panes")
+        lines.append("  Esc     restore a maximized pane / clear the filter")
         return "\n".join(lines)
 
     def _render_detail(self) -> None:
@@ -712,6 +751,14 @@ class AssetVwrApp(App):
         except Exception:
             copied = False
         self.push_screen(NoBrowserScreen(url, copied))
+
+    async def action_toggle_label(self) -> None:
+        """'l' or a click on the column header: list shows symbol <-> name (D-054).
+        The left pane is sized again for the new labels; the config is not changed."""
+        self.list_label = "name" if self.list_label == "symbol" else "symbol"
+        if self.stats or self.values:
+            self._size_list()
+        await self._sync_list()                  # A-Z order follows the shown label
 
     def action_toggle_private(self) -> None:
         """'p' masks holdings, values, shares and the total; prices and % stay visible (D-037)."""

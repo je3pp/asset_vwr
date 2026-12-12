@@ -218,11 +218,18 @@ class ListLayout:
     value: int                # value column (0 = no value / share columns)
 
 
+def fit_label(text: str, width: int) -> str:
+    """Cap a list label at ``width`` characters; a longer one ends with "…" (D-054)."""
+    text = " ".join(text.split())           # no newlines / runs of blanks from providers
+    return text if len(text) <= width else text[:max(1, width - 1)].rstrip() + "…"
+
+
 def list_layout(symbols: List[str], values: List[Optional[float]], terminal_width: int,
                 fixed: Optional[int] = None) -> ListLayout:
-    """Width of the left pane, computed once at startup (D-036).
+    """Width of the left pane, computed at startup (D-036), after a save (D-050) and when
+    the label switches between symbol and name (D-054).
 
-    Content: full symbol, Chg %, and (if any asset has holdings) the value column
+    Content: full label (``symbols``: the symbols or the capped names), Chg %, and (if any asset has holdings) the value column
     with room for two more characters (one digit and a separator) and the share
     column (D-039). ``fixed`` is ``[ui] list_width``: it sets the width and the
     columns are fitted into it.
@@ -250,10 +257,11 @@ def list_layout(symbols: List[str], values: List[Optional[float]], terminal_widt
     return ListLayout(width, sym_w, val_w)
 
 
-def list_header(lay: ListLayout, scope: str) -> str:
-    """Column header above the list, aligned with the rows (D-040)."""
+def list_header(lay: ListLayout, scope: str, label: str = "Symbol") -> str:
+    """Column header above the list, aligned with the rows (D-040). ``label`` is
+    "Symbol" or "Name" (D-054)."""
     sw = lay.symbol
-    h = f"{'Symbol':<{sw}.{sw}} {scope + ' %':>{PCT_WIDTH}}"
+    h = f"{label:<{sw}.{sw}} {scope + ' %':>{PCT_WIDTH}}"
     if lay.value:
         h += f" {'Value':>{lay.value}} {'Share':>{SHARE_WIDTH}}"
     return h

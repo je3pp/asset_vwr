@@ -60,17 +60,21 @@ class Stats:
 
 
 def sort_indices(assets: Sequence[Asset], stats: Dict[int, "Stats"], indices: Iterable[int],
-                 mode: str, values: Optional[Dict[int, Optional["Value"]]] = None) -> List[int]:
+                 mode: str, values: Optional[Dict[int, Optional["Value"]]] = None,
+                 labels: Optional[Dict[int, str]] = None) -> List[int]:
     """Order asset indices (into ``assets``) for the list. Ties keep config order.
 
     ``values`` (index -> portfolio.Value or None) is needed for mode "value".
+    ``labels`` (index -> text shown in the list): "alpha" sorts by it, so by name when
+    the list shows names (D-054); default is the symbol.
     """
     idx = list(indices)
     if mode == "value":
         vals = values or {}
         return sorted(idx, key=lambda i: value_sort_key(vals.get(i), i))
     if mode == "alpha":
-        return sorted(idx, key=lambda i: (assets[i].symbol.lower(), i))
+        lab = labels or {}
+        return sorted(idx, key=lambda i: (lab.get(i, assets[i].symbol).lower(), i))
     if mode in ("best", "worst"):
         sign = -1.0 if mode == "best" else 1.0
 

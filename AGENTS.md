@@ -139,6 +139,10 @@ docs/PROVIDERS.md      how to write a provider
   click-only keys (`CLICK_SCOPE`, `CLICK_FETCH`) because a footer click sends the hint's
   key; the real keys are bound with `show=False`. Test clicks with `pilot.click` on the
   `FooterKey` (see `tests/test_edit_ui.py`).
+* **List label** (D-054): `AssetVwrApp._labels()` is the one place that decides the
+  text of the first list column (symbol or capped name); width (`_size_list`), sort A–Z
+  and rendering all use it. Hidden key `l` and the `ListHeader` click call
+  `action_toggle_label`. Tests: `tests/test_list_label.py`.
 * **Add a time scope:** `analytics.SCOPES` (ordered narrow → wide; one scope for
   list, table and chart, D-014); handle it in `compute_stats`/`scope_start`.
 * Don't name App attributes after Textual DOM properties (`visible`, `display`,

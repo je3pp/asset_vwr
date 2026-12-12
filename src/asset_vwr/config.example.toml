@@ -19,6 +19,8 @@ default_scope = "1D"         # time scope for list, table and chart (+/-): 1D 5D
 default_sort = "config"      # asset list order ('s' cycles): config | alpha | best | worst | value
 # list_width = 50            # fixed left pane width (24..200); default: sized once at startup
 # start_private = false      # true: start with holdings / values masked ('p' toggles)
+# list_label = "symbol"      # list column: "symbol" or "name" ('l' or a click on the header toggles)
+# name_width = 16            # max characters of a name in the list (8..40), longer ones end with "…"
 realtime_interval = 10       # seconds between cache re-reads when real-time mode ('t') is on
 # 'n' opens a web search for the selected asset in the browser (no desktop: shows the URL).
 # news_url   = "https://www.google.com/search?q={query}"   # default; must contain {query}

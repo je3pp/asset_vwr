@@ -23,6 +23,9 @@ class ConfigError(Exception):
     pass
 
 
+LIST_LABELS = ("symbol", "name")      # [ui] list_label (D-054)
+
+
 @dataclass
 class UIConfig:
     detail_pane: str = "right"         # "right" (default) or "left"
@@ -34,6 +37,8 @@ class UIConfig:
     news_query: str = DEFAULT_NEWS_QUERY   # 'n' search text: {name} {symbol} {provider_symbol} {type}
     list_width: Optional[int] = None   # fixed left pane width; None = sized at startup (D-036)
     start_private: bool = False        # start with holdings / values masked ('p', D-037)
+    list_label: str = "symbol"         # left list column: "symbol" or "name" ('l' toggles, D-054)
+    name_width: int = 16               # max characters of a name in the list (D-054)
 
 
 @dataclass
@@ -146,6 +151,8 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
         news_query=str(u.get("news_query", UIConfig.news_query)),
         list_width=u.get("list_width"),
         start_private=u.get("start_private", False),
+        list_label=u.get("list_label", "symbol"),
+        name_width=u.get("name_width", 16),
     )
     if ui.detail_pane not in ("left", "right"):
         raise ConfigError("[ui] detail_pane must be 'left' or 'right'")
@@ -170,6 +177,11 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
         raise ConfigError("[ui] list_width must be an integer 24..200")
     if not isinstance(ui.start_private, bool):
         raise ConfigError("[ui] start_private must be true or false")
+    if ui.list_label not in LIST_LABELS:
+        raise ConfigError("[ui] list_label must be 'symbol' or 'name'")
+    nw = ui.name_width
+    if isinstance(nw, bool) or not isinstance(nw, int) or not 8 <= nw <= 40:
+        raise ConfigError("[ui] name_width must be an integer 8..40")
 
     return Config(path=path, cache_path=cache_path, providers=providers, assets=assets, ui=ui,
                   base_currency=base_currency, collector_cmd=collector_cmd)

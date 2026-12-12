@@ -756,6 +756,32 @@ choices made by the implementing agent within those constraints.
   scope-independent (D-035). Per-scope values are in the scope table (D-042).
 * Version 0.5.1 (owner), on top of the pushed 0.5.0.
 
+## D-054 List label: symbol or name *(owner)* — 0.5.2
+
+* Owner: with ISINs as symbols the list is hard to read. The first column of the list
+  shows either the symbol (default) or the name.
+* Name = config `name`, else the cached provider name (`Stats.name`), else the symbol.
+  Capped at `[ui] name_width` (owner: config setting, default 16; integer 8..40); a
+  longer name is cut to `name_width - 1` characters + `…` (`portfolio.fit_label`).
+  Provider whitespace (newlines, runs of blanks) is collapsed.
+* Switching — owner: all three ways:
+  * `[ui] list_label = "symbol" | "name"` — the mode at startup.
+  * Key `l`, **no footer hint** (the footer is full, D-053); listed in the Info pop-up
+    ("More keys"), the README and the command palette.
+  * Click on the column header (`ListHeader` in `ui/app.py`).
+  Switching is session state; it never writes the config. An edit-screen save keeps it.
+* Header reads `Name` in name mode. Sort A–Z sorts by the shown label
+  (`sort_indices(labels=...)`), so by name in name mode.
+* The left pane is sized again on each switch (exception to D-036, like D-050); a fixed
+  `[ui] list_width` still wins and names are cut with `…` to fit it. Symbols keep the
+  old hard cut. Names that arrive later (first collector run while the viewer is open)
+  do not resize the pane until the next switch, save or start.
+* Unchanged: filter (matches symbol and both names), detail title (symbol + name), edit
+  screen (symbol, the key in `config.toml`).
+* Footer and top bar stay where they are (owner: "no, leave footer as is"). Keys at the
+  bottom, status at the top is the usual terminal layout (htop, mc, nano, Textual).
+* Version 0.5.2 (owner), on top of the pushed 0.5.1.
+
 ---
 
 ## Backlog (not decided)

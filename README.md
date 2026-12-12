@@ -286,6 +286,7 @@ asset_vwr
 | `+` / `-`      | widen / narrow the time scope: 1D 5D 1M YTD 6M 1Y 5Y MAX        |
 | `s`            | sort the list: config order → A–Z → best → worst → value → config order |
 | `p`            | privacy: mask holdings, values and the total (`•••`)            |
+| `l`            | list shows the symbol or the name (also: click the column header; no footer hint) |
 | `/`            | filter the list by symbol or name; `Enter` back, `Esc` clears   |
 | `i`            | setup / info pop-up (`i`, `Esc` or `q` closes it)               |
 | `n`            | news: web search for the selected asset in your browser (see below) |
@@ -331,6 +332,14 @@ total in the top bar, so they add up to 100 % of the converted positions. The pa
 stays fixed for the session — `r`, real-time and sorting never change it. A value that
 outgrows its column switches to the short form (`1.2M`). `[ui] list_width = 50` sets a
 fixed width instead.
+
+**Symbol or name** (0.5.2, `l` or a click on the column header): handy when the
+symbols are ISINs. Name mode shows the `name` from the config, else the name the
+provider reported (cached), else the symbol, capped at `[ui] name_width` characters
+(default 16; a longer name ends with `…`). The header then reads `Name`, sort A–Z
+follows the names, and the pane is sized again for the new column. The detail title
+always shows symbol and name; the filter (`/`) matches both. Start in name mode with
+`[ui] list_label = "name"`; `l` does not change the config.
 
 **Detail pane, table view:** about the selected asset only.
 The block at the top shows name, type, exchange, currency and provider; the price

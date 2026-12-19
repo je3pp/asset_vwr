@@ -1,6 +1,6 @@
 # asset_vwr
 
-Terminal financial asset viewer for people who live in the shell. Stocks, ETFs, crypto and FX pairs in a TUI,
+Terminal financial assets dashboard for people who live in the shell. Stocks, ETFs, crypto and FX pairs in a TUI,
 plus your own data from CSV files.
 
 ![Graph](docs/financial-assets-viewer1.png)

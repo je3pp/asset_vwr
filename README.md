@@ -23,7 +23,7 @@ How to add a data provider: [docs/PROVIDERS.md](docs/PROVIDERS.md).
 
 * Linux, Python **3.9 or newer** (tested with 3.9 and 3.13). Windows is supported
   since 0.3.3 (see [Windows](#windows)); WSL counts as Linux.
-* Internet access for the collector (Yahoo Finance via `yfinance`).
+* Internet access for the online collectors. Currently there is only Yahoo Finance via `yfinance`.
 * A terminal with 256 colours / UTF-8 (braille characters are used for charts).
 
 | OS             | Python                                   | Install prerequisites (as root)                       |
@@ -258,18 +258,17 @@ it from both; add `-p` to pick one. Disabled providers (`enabled = false`) stay
 skipped, with a warning. The info pop-up (`i`) marks a provider's last run as
 *partial* when it touched only some of its assets.
 
-### cron
+### cron example
 
 ```cron
-# every 5 minutes on weekdays during European/US market hours, plus hourly otherwise
-*/5 7-22 * * 1-5  /home/me/asset_vwr/.venv/bin/asset_vwr-collect -q >> /home/me/.cache/asset_vwr/collect.log 2>&1
+# every 15 minutes on weekdays during European/US market hours, plus hourly otherwise
+*/15 7-22 * * 1-5  /home/me/asset_vwr/.venv/bin/asset_vwr-collect -q >> /home/me/.cache/asset_vwr/collect.log 2>&1
 0   *    * * *    /home/me/asset_vwr/.venv/bin/asset_vwr-collect -q >> /home/me/.cache/asset_vwr/collect.log 2>&1
 ```
 
-Overlapping runs are prevented by a lock file (`cache.lock` next to the cache;
-not on Windows, see [Windows](#windows)).
-Be gentle: Yahoo rate-limits aggressive clients; every 5 minutes for a
-watch-list of a few dozen symbols is fine.
+Overlapping runs are prevented by a lock file (`cache.lock` next to the cache; not on Windows, see [Windows](#windows)).
+
+Be gentle: Yahoo rate-limits aggressive clients; every 15 minutes for a watch-list of a few dozen symbols should be fine, but YMMW.
 
 ## 5. Use the viewer
 

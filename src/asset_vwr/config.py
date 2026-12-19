@@ -39,6 +39,7 @@ class UIConfig:
     start_private: bool = False        # start with holdings / values masked ('p', D-037)
     list_label: str = "symbol"         # left list column: "symbol" or "name" ('l' toggles, D-054)
     name_width: int = 16               # max characters of a name in the list (D-054)
+    theme: str = "textual-dark"        # Textual theme; a pick in the palette is saved here (D-055)
 
 
 @dataclass
@@ -153,6 +154,7 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
         start_private=u.get("start_private", False),
         list_label=u.get("list_label", "symbol"),
         name_width=u.get("name_width", 16),
+        theme=u.get("theme", UIConfig.theme),
     )
     if ui.detail_pane not in ("left", "right"):
         raise ConfigError("[ui] detail_pane must be 'left' or 'right'")
@@ -182,6 +184,9 @@ def parse_config(data: Dict[str, Any], path: Optional[Path] = None) -> Config:
     nw = ui.name_width
     if isinstance(nw, bool) or not isinstance(nw, int) or not 8 <= nw <= 40:
         raise ConfigError("[ui] name_width must be an integer 8..40")
+    # the name is checked by the viewer against Textual's themes (config must not import Textual)
+    if not isinstance(ui.theme, str) or not ui.theme.strip():
+        raise ConfigError("[ui] theme must be a theme name, e.g. \"textual-dark\"")
 
     return Config(path=path, cache_path=cache_path, providers=providers, assets=assets, ui=ui,
                   base_currency=base_currency, collector_cmd=collector_cmd)

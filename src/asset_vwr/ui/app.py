@@ -48,7 +48,7 @@ from ..models import DAILY, Asset
 from ..portfolio import (PCT_WIDTH, PRIVATE, SHARE_WIDTH, ListLayout, Value, asset_value,
                          build_rates, fit_label, fit_value, fmt_holdings, fmt_share,
                          fmt_signed_value, fmt_value, list_header, list_layout, rate_used,
-                         scope_value, share, total)
+                         scope_value, share, total, total_change)
 from .dialogs import ConfirmScreen, FetchMenuScreen, FetchScreen
 from .edit import EditScreen
 
@@ -282,6 +282,7 @@ class AssetVwrApp(App):
 
     async def on_mount(self) -> None:
         self.sub_title = f"v{__version__}"
+        self._start_theme()
         self.query_one("#brand", Static).update(f"asset_vwr v{__version__}")
         sc = self.query_one("#scopes", DataTable)
         sc.can_focus = False
@@ -290,6 +291,30 @@ class AssetVwrApp(App):
         self.rt_timer = self.set_interval(self.cfg.ui.realtime_interval, self.action_reload, pause=True)
         self.query_one("#detail", DetailPane).focus()      # start focus: detail pane (D-019)
         await self.action_reload()
+
+    # ---------------------------------------------------------------- theme
+    def _start_theme(self) -> None:
+        """[ui] theme at startup; afterwards every pick in the palette is saved (D-055)."""
+        name = self.cfg.ui.theme
+        if name in self.available_themes:
+            self.theme = name
+        else:
+            self.notify(f"Unknown theme {name!r} in [ui] theme; using {self.theme!r}.",
+                        severity="warning", timeout=8)
+        self.theme_changed_signal.subscribe(self, self._theme_changed)
+
+    def _theme_changed(self, theme) -> None:
+        name = theme.name
+        if name == self.cfg.ui.theme:
+            return
+        self.cfg.ui.theme = name
+        path = self.cfg.path
+        if path is None or not path.exists():
+            return                               # built-in defaults: nothing to save into
+        try:
+            config_edit.save_ui_theme(path, name)
+        except Exception as exc:                 # read-only file, invalid config on disk …
+            self.notify(f"Theme not saved to {path.name}: {exc}", severity="error", timeout=8)
 
     # ----------------------------------------------------------------- data
     def _open_cache(self) -> None:
@@ -560,7 +585,7 @@ class AssetVwrApp(App):
         if tot is not None:
             amount = PRIVATE if self.private else fmt_value(tot)
             excl = f" ({excluded} excl.)" if excluded else ""
-            extra = f" | total {amount} {self.cfg.base_currency}{excl}"
+            extra = f" | total {amount} {self.cfg.base_currency}{excl}{self._total_change()}"
         if self.private:
             extra += " | [yellow]private[/]"
         if self.fetch_run is not None and self.fetch_run.running:
@@ -569,6 +594,21 @@ class AssetVwrApp(App):
             f"scope {self.scope} | {rt} | data age {age} | "
             f"read {time.strftime('%H:%M:%S', time.localtime(self.last_reload))}{extra}"
         )
+
+    def _total_change(self) -> str:
+        """'  +10,000 EUR (+7.0%) 5D' next to the total (D-056); masked when private."""
+        refs = {i: st.ref for i, st in self.stats.items()}
+        diff, start, excluded = total_change(self.values, refs, self.cfg.base_currency,
+                                             self.rates)
+        if diff is None:
+            return ""
+        base = self.cfg.base_currency
+        if self.private:
+            return f"  {PRIVATE} {base} ({PRIVATE}) {self.scope}"
+        pct = f" ({diff / start * 100:+.1f}%)" if start else ""
+        c = "green" if diff > 0.5 else "red" if diff < -0.5 else "white"
+        excl = f" [dim]({excluded} excl.)[/]" if excluded else ""
+        return f"  [{c}]{fmt_signed_value(diff)} {base}{pct}[/] {self.scope}{excl}"
 
     def _render_table(self) -> None:
         sc = self.query_one("#scopes", DataTable)
@@ -871,7 +911,8 @@ class AssetVwrApp(App):
         except Exception as exc:                 # unreadable file, inline assets, bad TOML
             self.notify(f"Cannot edit {path}: {exc}", severity="error", timeout=8)
             return
-        self.push_screen(EditScreen(self.cfg, path, text, rows), self._edit_done)
+        sym = self.asset.symbol if self.asset else None     # same asset as in the viewer (D-058)
+        self.push_screen(EditScreen(self.cfg, path, text, rows, select=sym), self._edit_done)
 
     async def _edit_done(self, result: Optional[config_edit.SaveResult]) -> None:
         if result is None:

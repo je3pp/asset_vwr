@@ -96,7 +96,7 @@ def test_formatting():
 def test_list_layout():
     # no holdings: like 0.3.x, symbol + Chg %
     lay = pf.list_layout(["AAPL", "SAP.DE"], [None, None], 200)
-    assert lay.value == 0 and lay.width == max(pf.LIST_MIN_WIDTH, 6 + 6 + 1 + 8)
+    assert lay.value == 0 and lay.width == max(pf.LIST_AUTO_MIN_WIDTH, 6 + 6 + 1 + 8)
     # holdings: full symbol, value column with 2 cells of headroom
     lay = pf.list_layout(["VERYLONGSYMBOL", "A"], [123456.0, None], 200)
     assert lay.symbol == 14 and lay.value == len("123,456") + 2

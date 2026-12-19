@@ -148,6 +148,30 @@ def scope_value(v: Optional[Value], ref: Optional[float], base: str,
     return convert(v.holdings * ref, v.currency, base, rates)
 
 
+def total_change(values: Dict[int, Optional[Value]], refs: Dict[int, Optional[float]],
+                 base: str, rates: Dict[Tuple[str, str], float]
+                 ) -> Tuple[Optional[float], Optional[float], int]:
+    """Change of the portfolio total over the scope (D-056): sum over the assets with a
+    value of value now - ``scope_value`` (current holdings x scope reference price, today's
+    fx, as in the table's "Value chg", D-042). Returns ``(change, start total, excluded)``;
+    ``excluded`` counts held assets without a value or without a reference price.
+    ``(None, None, n)`` when no asset can be counted."""
+    diff, start, excluded, counted = 0.0, 0.0, 0, 0
+    for i, v in values.items():
+        if v is None:
+            continue
+        s = scope_value(v, refs.get(i), base, rates)
+        if s is None or v.base_value is None:
+            excluded += 1
+            continue
+        diff += v.base_value - s
+        start += s
+        counted += 1
+    if not counted:
+        return None, None, excluded
+    return diff, start, excluded
+
+
 def value_sort_key(v: Optional[Value], i: int) -> Tuple[int, float, int]:
     """Largest base value first, then holdings without a value, then no holdings (D-035)."""
     if v is None:
@@ -206,7 +230,8 @@ def fit_value(v: Optional[float], width: int) -> str:
 # ------------------------------------------------------------- list width
 PCT_WIDTH = 8                 # "-100.00%"
 SHARE_WIDTH = 6               # "100.0%"
-LIST_MIN_WIDTH = 24           # same as the old CSS min-width
+LIST_MIN_WIDTH = 24           # same as the old CSS min-width; lower bound of [ui] list_width
+LIST_AUTO_MIN_WIDTH = 28      # sized pane: at least 22 columns of content (D-057)
 LIST_MAX_SHARE = 0.4          # at most 40 % of the terminal (D-036)
 _CHROME = 6                   # pane border (2) + ListItem padding (2) + scrollbar (2)
 
@@ -245,7 +270,7 @@ def list_layout(symbols: List[str], values: List[Optional[float]], terminal_widt
         width = max(LIST_MIN_WIDTH, fixed)
     else:
         cap = max(LIST_MIN_WIDTH, int(terminal_width * LIST_MAX_SHARE)) if terminal_width else need
-        width = max(LIST_MIN_WIDTH, min(need, cap))
+        width = max(LIST_AUTO_MIN_WIDTH, min(need, cap))
     inner = width - _CHROME
     if has_values:
         # keep the value column as wide as possible; the symbol gives way first (min 4)

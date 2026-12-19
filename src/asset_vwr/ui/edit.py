@@ -1,6 +1,7 @@
 """Edit screen ``e``: add, delete, modify and reorder assets in config.toml (D-044).
 
-Left: the assets in config order. Right: a form for the highlighted asset; typing
+Left: the assets sorted A–Z by symbol (``o`` switches to config order, where Shift+↑/↓
+moves them; D-059). The screen opens on the asset selected in the viewer (D-058). Right: a form for the highlighted asset; typing
 changes the working copy at once, nothing is written before ``Ctrl+S``. The file logic
 (keep comments, checks, ``.bak``, refuse when the file changed on disk) lives in
 ``config_edit.py`` (D-045, D-047). Holdings are shown as plain numbers even in privacy
@@ -39,7 +40,7 @@ PLACEHOLDERS = {
     "holdings": "optional, units held, e.g. 10 or 0.25",
     "decimals": "optional, price decimals 0..10",
 }
-HINT = ("a add · d delete · Enter edit · Shift+↑/↓ move · Ctrl+S save · "
+HINT = ("a add · d delete · Enter edit · o A–Z / config order · Shift+↑/↓ move · Ctrl+S save · "
         "Esc back to the list / cancel")
 
 
@@ -67,13 +68,15 @@ class EditScreen(ModalScreen):
     BINDINGS = [
         Binding("a", "add", "Add"),
         Binding("d", "delete", "Delete"),
+        Binding("o", "order", "A–Z / config order"),
         Binding("shift+up", "move(-1)", "Move up"),
         Binding("shift+down", "move(1)", "Move down"),
         Binding("ctrl+s", "save", "Save"),
         Binding("escape", "back", "Back / cancel"),
     ]
 
-    def __init__(self, cfg: Config, path: Path, text: str, rows: List[ce.EditRow]):
+    def __init__(self, cfg: Config, path: Path, text: str, rows: List[ce.EditRow],
+                 select: Optional[str] = None):
         super().__init__()
         self.cfg = cfg
         self.path = path
@@ -81,12 +84,16 @@ class EditScreen(ModalScreen):
         self.providers: List[str] = list(cfg.providers)
         self.rows = rows
         self._initial = self._snapshot()
-        self.cur: Optional[int] = 0 if rows else None
+        # self.cur is an index into self.rows (config order); self.order is the list order
+        self.alpha = True                      # A–Z by symbol; 'o' toggles config order (D-059)
+        self.order: List[int] = self._order()
+        start = next((k for k, r in enumerate(rows) if select and r.symbol == select), None)
+        self.cur: Optional[int] = (start if start is not None else self.order[0]) if rows else None
 
     # ----------------------------------------------------------------- layout
     def compose(self) -> ComposeResult:
         with Vertical(id="edit-box"):
-            yield Label(f"Edit assets · {escape(str(self.path))}", id="edit-title")
+            yield Label(self._title(), id="edit-title")
             with Horizontal(id="edit-main"):
                 with Vertical(id="edit-left"):
                     yield Label(self._header(), id="edit-list-header")
@@ -105,6 +112,22 @@ class EditScreen(ModalScreen):
             yield Static("", id="edit-msg")
             yield Label(HINT, id="edit-hint")
 
+    def _title(self) -> str:
+        order = "A–Z" if self.alpha else "config order"
+        return f"Edit assets · {order} · {escape(str(self.path))}"
+
+    def _order(self) -> List[int]:
+        """Row indices in list order: A–Z by symbol (case-insensitive, new rows without a
+        symbol last), or config order (D-059)."""
+        idx = list(range(len(self.rows)))
+        if not self.alpha:
+            return idx
+        return sorted(idx, key=lambda k: (not self.rows[k].symbol.strip(),
+                                          self.rows[k].symbol.strip().casefold(), k))
+
+    def _pos(self) -> Optional[int]:
+        return self.order.index(self.cur) if self.cur is not None else None
+
     @staticmethod
     def _header() -> str:
         return f"{'Symbol':<16} {'Type':<6} Provider"
@@ -115,13 +138,13 @@ class EditScreen(ModalScreen):
         return escape(f"{mark}{sym:<15.15} {r.type:<6} {r.provider}")
 
     def _items(self) -> List[ListItem]:
-        return [ListItem(Label(self._row_text(r))) for r in self.rows]
+        return [ListItem(Label(self._row_text(self.rows[k]))) for k in self.order]
 
     def on_mount(self) -> None:
         self._fill_form()
         lv = self.query_one("#edit-list", ListView)
         if self.rows:
-            lv.index = 0
+            lv.index = self._pos()
         lv.focus()
 
     # ------------------------------------------------------------------ state
@@ -159,16 +182,18 @@ class EditScreen(ModalScreen):
 
     def _relabel(self, i: int) -> None:
         lv = self.query_one("#edit-list", ListView)
-        if 0 <= i < len(lv):
-            lv.children[i].query_one(Label).update(self._row_text(self.rows[i]))
+        pos = self.order.index(i) if i in self.order else -1
+        if 0 <= pos < len(lv):
+            lv.children[pos].query_one(Label).update(self._row_text(self.rows[i]))
 
     async def _rebuild(self, index: Optional[int]) -> None:
         lv = self.query_one("#edit-list", ListView)
+        self.order = self._order()
         await lv.clear()
         await lv.extend(self._items())
         self.cur = index if self.rows else None
         if self.cur is not None:
-            lv.index = self.cur
+            lv.index = self._pos()
         self._fill_form()
 
     def _msg(self, text: str = "", style: str = "") -> None:
@@ -178,9 +203,9 @@ class EditScreen(ModalScreen):
     # ----------------------------------------------------------------- events
     @on(ListView.Highlighted, "#edit-list")
     def _highlighted(self, event: ListView.Highlighted) -> None:
-        idx = event.list_view.index
-        if idx is not None and 0 <= idx < len(self.rows) and idx != self.cur:
-            self.cur = idx
+        pos = event.list_view.index
+        if pos is not None and 0 <= pos < len(self.order) and self.order[pos] != self.cur:
+            self.cur = self.order[pos]
             self._fill_form()
 
     @on(ListView.Selected, "#edit-list")
@@ -239,15 +264,31 @@ class EditScreen(ModalScreen):
 
         async def done(yes: Optional[bool]) -> None:
             if yes and self.cur is not None:
+                pos = self._pos() or 0
                 del self.rows[self.cur]
-                await self._rebuild(min(self.cur, len(self.rows) - 1) if self.rows else None)
+                self.order = self._order()           # the list neighbour gets the selection
+                nxt = self.order[min(pos, len(self.order) - 1)] if self.rows else None
+                await self._rebuild(nxt)
                 self._msg(f"{sym} removed (not saved yet).")
 
         self.app.push_screen(ConfirmScreen(text, "Delete asset"), done)
 
+    async def action_order(self) -> None:
+        """'o': list A–Z by symbol or in config order; the selection stays (D-059)."""
+        if not self._list_focused():
+            return
+        self.alpha = not self.alpha
+        self.query_one("#edit-title", Label).update(self._title())
+        await self._rebuild(self.cur)
+
     async def action_move(self, step: int) -> None:
-        """Shift+↑ / Shift+↓: move the asset; config order is the list's 'config' sort."""
+        """Shift+↑ / Shift+↓: move the asset; config order is the list's 'config' sort.
+        Only in config order: A–Z has no place to move to (D-059)."""
         if self.cur is None:
+            return
+        if self.alpha:
+            self._msg("Moving changes the config order: press o (in the list) for config "
+                      "order first.", "yellow")
             return
         j = self.cur + step
         if not 0 <= j < len(self.rows):

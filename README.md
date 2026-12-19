@@ -295,7 +295,7 @@ asset_vwr
 | `F`            | fetch all assets now (asks first; runs `asset_vwr-collect`)     |
 | `e`            | edit screen: add, delete, modify and reorder the assets in `config.toml` |
 | `t`            | toggle real-time mode (re-read the cache every `realtime_interval` s) |
-| `Ctrl+P`       | Textual command palette (theme, maximize pane, keys, screenshot, quit) |
+| `Ctrl+P`       | Textual command palette (theme, maximize pane, keys, screenshot, quit); a theme you pick is saved as `[ui] theme` |
 | `Esc`          | restore a maximized pane                                        |
 | `q`            | quit                                                            |
 
@@ -328,10 +328,15 @@ scope) and per asset: symbol, Chg % and — when any asset has holdings — the 
 the base currency and its **share** of the portfolio total (`15.3%`, `<0.1%` for tiny
 positions, `?` if not convertible, `-` without holdings). Shares are relative to the
 total in the top bar, so they add up to 100 % of the converted positions. The pane width is computed **once at startup** from the content
-(full symbols, the widest value plus room to grow), at most 40 % of the terminal, and
+(full symbols, the widest value plus room to grow), at least 28 cells (22 of content),
+at most 40 % of the terminal, and
 stays fixed for the session — `r`, real-time and sorting never change it. A value that
 outgrows its column switches to the short form (`1.2M`). `[ui] list_width = 50` sets a
 fixed width instead.
+
+**Theme** (0.5.3): `[ui] theme = "textual-dark"` is the theme at startup. Picking a
+theme in the command palette (`Ctrl+P`, "Change theme") writes it to `[ui] theme` in
+`config.toml` at once (comments kept, previous file as `config.toml.bak`).
 
 **Symbol or name** (0.5.2, `l` or a click on the column header): handy when the
 symbols are ISINs. Name mode shows the `name` from the config, else the name the
@@ -365,7 +370,11 @@ panes. The focused pane has the highlighted border, and the command palette's
 
 The **top bar** shows scope, real-time state, data age, the time of the last
 cache read and — when holdings are configured — the portfolio total
-(`total 123,456 EUR`, plus `(2 excl.)` for assets without a conversion) on the left,
+(`total 123,456 EUR`, plus `(2 excl.)` for assets without a conversion) and its change
+over the scope (`+10,000 EUR (+7.0%) 5D`, green / red; `+`/`-` change it) on the left.
+The change is the sum of the table's *Value chg*: current holdings × the scope's
+reference price at today's fx rate, so it shows price moves, not profit and loss;
+assets without a reference price are left out (`(1 excl.)`). Then,
 and the program version on the right.
 
 "Refresh" and "real-time" only re-read the cache. Data is as fresh as the last
@@ -412,7 +421,8 @@ terminals, also over SSH, e.g. kitty, WezTerm, Windows Terminal; tmux needs
 
 ### Edit assets (`e`)
 
-`e` opens a full-size screen: the assets on the left in config order, a form with
+`e` opens a full-size screen on the asset selected in the viewer: the assets on the
+left sorted A–Z by symbol (`o` switches to config order), a form with
 all asset fields on the right (symbol, name, type, provider, provider symbol,
 currency, holdings, decimals). Nothing is written until you save.
 
@@ -422,7 +432,8 @@ currency, holdings, decimals). Nothing is written until you save.
 | `Enter`           | edit it in the form (`Tab` moves between the fields)         |
 | `a`               | add an asset after the selected one                          |
 | `d`               | delete the selected asset (asks first)                       |
-| `Shift+↑` `Shift+↓` | move the selected asset (this is the list's *config* order) |
+| `o`               | list A–Z by symbol (default) or in config order               |
+| `Shift+↑` `Shift+↓` | move the selected asset (this is the list's *config* order; only in config order) |
 | `Ctrl+S`          | check and save `config.toml`, back to the viewer             |
 | `Esc`             | from the form back to the list; in the list close (asks if there are unsaved changes) |
 

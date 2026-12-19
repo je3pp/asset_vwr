@@ -142,6 +142,8 @@ def test_edit_add_delete_move_and_fetch_prompt(tmp_path):
     async def script(pilot):
         await pilot.press("e")
         await pilot.pause()
+        await pilot.press("o")                     # config order: Shift+arrows move (D-059)
+        await pilot.pause()
         await pilot.press("a")                                         # after AAA
         await pilot.pause()
         assert app.screen.cur == 1 and isinstance(app.screen.focused, Input)

@@ -782,6 +782,55 @@ choices made by the implementing agent within those constraints.
   bottom, status at the top is the usual terminal layout (htop, mc, nano, Textual).
 * Version 0.5.2 (owner), on top of the pushed 0.5.1.
 
+## D-055 Theme saved in the config *(owner)* — 0.5.3
+
+* Owner: a theme picked in the palette is saved as a UI setting; the config has a
+  default theme.
+* `[ui] theme` (default `"textual-dark"`, Textual's default) is applied at startup.
+  `config.py` only checks it is a non-empty string (the collector loads the config and
+  must not import Textual); the viewer checks the name against `available_themes`, warns
+  and keeps the default for an unknown one.
+* Every theme change after startup (palette "Change theme", any later source) is written
+  at once through `config_edit.save_ui_theme`: tomlkit, other content and comments kept,
+  an existing `theme` line keeps its comment, a missing `[ui]` table is added; written
+  with `save` (atomic, `.bak`). Exception to D-054's "session state never writes the
+  config", by owner request. No config file (built-in defaults): not saved.
+* A theme save replaces `config.toml.bak` like an edit-screen save does.
+
+## D-056 Total change over the scope in the top bar *(owner)* — 0.5.3
+
+* Owner: see at a glance "your assets gained 10,000 EUR in the selected period", next to
+  the total. Options discussed: top bar next to the total (chosen), footer, a per-row
+  change column, a breakdown pop-up.
+* Shown after the total: `+10,000 EUR (+7.0%) 5D`, green / red / white like Value chg,
+  `•••` in privacy mode, `(n excl.)` when held assets have no value or no reference
+  price for the scope. Follows the scope (`+`/`-`).
+* Calculation = sum of the table's "Value chg" (D-042): current holdings × scope
+  reference price, today's fx rate. A price effect on today's holdings, not P&L
+  (P&L stays in the backlog). The % is relative to the summed start value.
+
+## D-057 Wider default left pane *(owner)* — 0.5.3
+
+* Owner: the left pane (18 columns of content with few short symbols) should be wider
+  by default: 22 columns. The sized pane is at least `LIST_AUTO_MIN_WIDTH = 28` cells
+  (22 + 6 chrome). A fixed `[ui] list_width` still allows 24..200 and wins.
+
+## D-058 Edit screen opens on the viewer's asset *(owner)* — 0.5.3
+
+* Owner: "if I had AAPL open, select AAPL in edit mode". `EditScreen(select=symbol)`;
+  falls back to the first list row.
+
+## D-059 Edit screen lists assets A–Z *(owner, agent detail)* — 0.5.3
+
+* Owner: sort the edit list alphabetically, assets are hard to find. Sorted by symbol
+  (the edit list's first column), case-insensitive; new rows without a symbol last.
+  The list is re-sorted on add / delete / order switch, not while typing.
+* Agent: the file keeps config order (it is the viewer's `config` sort, and Shift+↑/↓
+  edits it). So the list is a view (`EditScreen.order`), and key `o` switches between
+  A–Z (default) and config order; Shift+↑/↓ only moves in config order (in A–Z it shows
+  a hint). Without `o` reordering would have been lost.
+* Arrow keys in the viewer's table view (planned 2026-12-14) are not part of 0.5.3.
+
 ---
 
 ## Backlog (not decided)

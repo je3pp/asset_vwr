@@ -91,7 +91,7 @@ def test_toggle_key_header_click_width_and_sort(tmp_path):
         assert rows[0].startswith("iShares Core MS…")                  # config name, 16 chars
         assert rows[1].startswith("ZZZ Inc")                           # provider name
         assert str(app.query_one("#list-header").render()).startswith("Name")
-        assert app.layout.symbol == 16 and app.layout.width == w_symbol + 4   # 12 -> 16
+        assert app.layout.symbol == 16 and app.layout.width == 6 + 16 + 1 + 8   # > 28 (D-057)
         assert cfg.ui.list_label == "symbol"                           # config not changed
 
         await pilot.press("s")                                         # config -> A-Z
@@ -123,7 +123,7 @@ def test_config_name_mode_and_name_width(tmp_path):
         assert app.list_label == "name"
         assert rows[0].startswith("iShares C… ")                       # 10 chars + gap
         assert rows[2].startswith("AT0000A00…")
-        assert app.layout.symbol == 10
+        assert app.layout.symbol == 13            # 28-wide pane (D-057): 28 - 6 - 1 - 8
 
     _run(app, script)
 

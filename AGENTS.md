@@ -143,6 +143,16 @@ docs/PROVIDERS.md      how to write a provider
   text of the first list column (symbol or capped name); width (`_size_list`), sort A–Z
   and rendering all use it. Hidden key `l` and the `ListHeader` click call
   `action_toggle_label`. Tests: `tests/test_list_label.py`.
+* **Theme** (D-055): `[ui] theme` is applied in `AssetVwrApp._start_theme`; the app
+  subscribes to `theme_changed_signal` and writes picks with
+  `config_edit.save_ui_theme` (tomlkit, `.bak`, atomic). `config.py` must not import
+  Textual, so unknown names are checked in the viewer (warning, default theme).
+* **Total change** (D-056): `portfolio.total_change` (sum of D-042 "Value chg"), shown
+  by `AssetVwrApp._total_change` after the total in the top bar.
+* **Edit list order** (D-058, D-059): `EditScreen.rows` stays in config order (that is
+  what `render` writes); `EditScreen.order` is the list order (A–Z or config, `o`) and
+  `cur` is always an index into `rows`. Map list positions with `order` / `_pos()`.
+  The screen opens on `select=` (the viewer's asset).
 * **Add a time scope:** `analytics.SCOPES` (ordered narrow → wide; one scope for
   list, table and chart, D-014); handle it in `compute_stats`/`scope_start`.
 * Don't name App attributes after Textual DOM properties (`visible`, `display`,

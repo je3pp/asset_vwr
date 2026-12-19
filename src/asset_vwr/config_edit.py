@@ -330,3 +330,42 @@ class SaveResult:
     path: Path
     fetch_symbols: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+
+
+# ------------------------------------------------------------------ ui theme
+def set_ui_theme(text: str, theme: str) -> str:
+    """Config text with ``[ui] theme = "<theme>"`` (D-055). Everything else stays as is;
+    an existing ``theme`` line keeps its comment, a missing ``[ui]`` table is added."""
+    doc = tomlkit.parse(text)
+    ui = doc.get("ui")
+    if ui is None:
+        ui = tomlkit.table()
+        doc["ui"] = ui
+    old = ui.get("theme")
+    if isinstance(old, str) and str(old) == theme:
+        return text
+    item = tomlkit.string(theme)
+    trivia = getattr(old, "trivia", None)
+    if trivia is not None:
+        item.trivia.indent = trivia.indent
+        item.trivia.comment_ws = trivia.comment_ws
+        item.trivia.comment = trivia.comment
+    ui["theme"] = item
+    out = doc.as_string()
+    if "\r\n" in text:
+        out = out.replace("\r\n", "\n").replace("\n", "\r\n")
+    return out
+
+
+def save_ui_theme(path: Path, theme: str) -> bool:
+    """Write the theme picked in the palette to config.toml through ``save`` (``.bak``,
+    atomic replace). Returns False when nothing had to change."""
+    text = read_text(path)
+    new_text = set_ui_theme(text, theme)
+    if new_text == text:
+        return False
+    err = validate(new_text, path)
+    if err:
+        raise EditError(err)
+    save(path, text, new_text)
+    return True

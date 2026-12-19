@@ -1,17 +1,18 @@
 # asset_vwr
 
-Terminal financial assets dashboard for people who live in the shell. Stocks, ETFs, crypto and FX pairs in a TUI,
-plus your own data from CSV files.
+Terminal financial assets dashboard for people who live in the shell. Stocks, ETFs, crypto and FX pairs in a TUI.
 
 ![Graph](docs/financial-assets-viewer1.png)
 ![Table](docs/financial-assets-viewer2.png)
 
-Two programs - the viewer and the data collector - share one SQLite cache:
+There are two programs: a viewer and a data collector. They share one SQLite cache:
 
 | Program             | Role                                                                  |
 |---------------------|-----------------------------------------------------------------------|
 | `asset_vwr-collect` | One-shot collector. Runs all configured providers sequentially and writes to the cache. Run it for example from cron, or once before you run the viewer. |
 | `asset_vwr`         | The viewer. Reads the cache. Its edit screen (`e`) maintains the assets in the config; `f` / `F` start the collector for you. |
+
+The collector can be triggered for example by a cron job, or from within the viewer.
 
 Design rationale for every choice is in [docs/DECISIONS.md](docs/DECISIONS.md).
 How to add a data provider: [docs/PROVIDERS.md](docs/PROVIDERS.md).

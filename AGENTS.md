@@ -134,9 +134,9 @@ docs/PROVIDERS.md      how to write a provider
   `python -c ...` (or `-m asset_vwr.collector` with `PYTHONPATH` = tests + src) — never
   the network.
 * **Footer hints** (D-029, D-053): order of `AssetVwrApp.BINDINGS` with `show=True`
-  (checked by `test_footer_order_info_last`). Must fit in about 135 columns with the
-  `^p palette` hint. Combined hints (`+,- Scope`, `f,F Fetch (all)`) are bindings on
-  click-only keys (`CLICK_SCOPE`, `CLICK_FETCH`) because a footer click sends the hint's
+  (checked by `test_footer_order_info_last`). Must fit in about 136 columns with the
+  `^p palette` hint. Combined hints (`+,- Scope`, `f,F Fetch (all)`, `x,X Exclude`) are bindings on
+  click-only keys (`CLICK_SCOPE`, `CLICK_FETCH`, `CLICK_EXCLUDE`) because a footer click sends the hint's
   key; the real keys are bound with `show=False`. Test clicks with `pilot.click` on the
   `FooterKey` (see `tests/test_edit_ui.py`).
 * **List label** (D-054): `AssetVwrApp._labels()` is the one place that decides the
@@ -153,6 +153,13 @@ docs/PROVIDERS.md      how to write a provider
   what `render` writes); `EditScreen.order` is the list order (A–Z or config, `o`) and
   `cur` is always an index into `rows`. Map list positions with `order` / `_pos()`.
   The screen opens on `select=` (the viewer's asset).
+* **Exclude from the total** (D-060, D-061): `AssetVwrApp.excluded` (set of symbols,
+  session only, never saved); `_included()` = `portfolio.without(values, ...)` is what
+  `total`, `share` and `total_change` get, so the total equals the sum of the shown value
+  cells. Cells: `_list_value` (`excl.`), `_list_share` (`-`); detail pane line in
+  `_detail_block`; top bar hint in `_render_status`. `apply_config` drops symbols that are
+  gone. Footer: `x,X Exclude` on click-only key `CLICK_EXCLUDE` (`f21`); `t` has no hint.
+  Tests: `tests/test_exclude.py`.
 * **Add a time scope:** `analytics.SCOPES` (ordered narrow → wide; one scope for
   list, table and chart, D-014); handle it in `compute_stats`/`scope_start`.
 * Don't name App attributes after Textual DOM properties (`visible`, `display`,

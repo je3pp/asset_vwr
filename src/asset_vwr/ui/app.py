@@ -15,11 +15,13 @@ selected asset only: info block + scope table with Value / Value chg (D-041, D-0
 0.5.1: shorter footer with combined hints "+,- Scope" and "f,F Fetch (all)" (D-053).
 0.5.2: the list shows the symbol or the name ('l', click on the column header,
 [ui] list_label / name_width; D-054).
+0.5.4: 'x' / 'X' exclude assets from the total for the session (D-060); the footer shows
+"x,X Exclude" instead of "t RealTime" (D-061).
 """
 from __future__ import annotations
 
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set
 
 from textual import on
 from textual.app import App, ComposeResult
@@ -48,7 +50,7 @@ from ..models import DAILY, Asset
 from ..portfolio import (PCT_WIDTH, PRIVATE, SHARE_WIDTH, ListLayout, Value, asset_value,
                          build_rates, fit_label, fit_value, fmt_holdings, fmt_share,
                          fmt_signed_value, fmt_value, list_header, list_layout, rate_used,
-                         scope_value, share, total, total_change)
+                         scope_value, share, total, total_change, without)
 from .dialogs import ConfirmScreen, FetchMenuScreen, FetchScreen
 from .edit import EditScreen
 
@@ -57,6 +59,7 @@ from .edit import EditScreen
 # keyboards, so typing never reaches them by accident.
 CLICK_SCOPE = "f19"
 CLICK_FETCH = "f20"
+CLICK_EXCLUDE = "f21"
 
 CSS = """
 #topbar { dock: top; height: 1; background: $panel; }
@@ -202,7 +205,12 @@ class AssetVwrApp(App):
         Binding("F,shift+f", "fetch_all", "Fetch all", key_display="F", show=False),  # asks y/n
         # one hint "f,F Fetch (all)"; a click opens a Selected / All / Cancel pop-up (D-053)
         Binding(CLICK_FETCH, "fetch_menu", "Fetch (all)", key_display="f,F"),
-        Binding("t", "toggle_realtime", "RealTime"),
+        # one hint "x,X Exclude" (D-061); a click excludes / includes the selected asset like
+        # 'x'; 'X' includes all again. The hint replaces "t RealTime"; 't' still works.
+        Binding("x", "toggle_exclude", "Exclude", show=False),
+        Binding("X,shift+x", "include_all", "Include all", key_display="X", show=False),
+        Binding(CLICK_EXCLUDE, "toggle_exclude", "Exclude", key_display="x,X"),
+        Binding("t", "toggle_realtime", "RealTime", show=False),     # no footer hint (D-061)
         Binding("p", "toggle_private", "Private"),   # mask holdings / values (D-037)
         Binding("slash", "filter", "Filter"),
         Binding("e", "edit", "Edit"),                # edit screen for the assets (D-044)
@@ -233,7 +241,8 @@ class AssetVwrApp(App):
         self.stats: Dict[int, Stats] = {}
         self.values: Dict[int, Optional[Value]] = {}   # None = no holdings configured
         self.rates: Dict = {}                       # (base, quote) -> fx price (D-034)
-        self.total: Optional[float] = None          # portfolio total, base currency
+        self.total: Optional[float] = None          # portfolio total, base currency (included assets)
+        self.excluded: Set[str] = set()             # symbols left out of the total, session only (D-060)
         self.private = cfg.ui.start_private
         self.list_label = cfg.ui.list_label    # "symbol" | "name"; 'l' toggles (D-054)
         self.layout: Optional[ListLayout] = None   # left pane columns, fixed after startup (D-036)
@@ -268,7 +277,7 @@ class AssetVwrApp(App):
         )
         panes = [left, detail] if self.cfg.ui.detail_pane == "right" else [detail, left]
         yield Horizontal(*panes, id="main")
-        # compact; 12 hints + the ^p palette hint fit in about 135 columns (D-053)
+        # compact; 12 hints + the ^p palette hint fit in about 136 columns (D-053, D-061)
         yield Footer(compact=True)
 
     def _list_items(self) -> List[ListItem]:
@@ -356,7 +365,15 @@ class AssetVwrApp(App):
             st = self.stats.get(i) or Stats()
             self.values[i] = asset_value(a, st.price, st.currency or a.currency,
                                          self.cfg.base_currency, rates)
-        self.total = total(self.values.values())[0]
+        self.total = total(self._included().values())[0]
+
+    def _excluded_idx(self) -> Set[int]:
+        """cfg.assets indices of the assets excluded with 'x' (D-060)."""
+        return {i for i, a in enumerate(self.cfg.assets) if a.symbol in self.excluded}
+
+    def _included(self) -> Dict[int, Optional[Value]]:
+        """Values of the assets that count for the total, the total change and the shares."""
+        return without(self.values, self._excluded_idx())
 
     def _size_list(self) -> None:
         """Fix the left pane width from content (or [ui] list_width). Called once."""
@@ -440,8 +457,11 @@ class AssetVwrApp(App):
             lbl.update(row)
 
     def _list_share(self, i: int) -> str:
-        """Share cell: % of the portfolio total (D-039); masked when private."""
+        """Share cell: % of the portfolio total (D-039); masked when private. Shares are
+        relative to the total of the included assets; an excluded asset has none (D-060)."""
         v = self.values.get(i)
+        if self.cfg.assets[i].symbol in self.excluded:
+            return f"[dim]{'-':>{SHARE_WIDTH}}[/]"
         if v is None:
             text = "-"
         elif self.private:
@@ -454,8 +474,11 @@ class AssetVwrApp(App):
         return f"[dim]{text}[/]" if v is None or v.base_value is None else text
 
     def _list_value(self, i: int, width: int) -> str:
-        """Value cell of the list: base currency, '?' if not convertible, '-' if no holdings."""
+        """Value cell of the list: base currency, '?' if not convertible, '-' if no holdings,
+        'excl.' if excluded from the total (D-060; also in privacy mode and without holdings)."""
         v = self.values.get(i)
+        if self.cfg.assets[i].symbol in self.excluded:
+            return f"[yellow]{'excl.':>{width}}[/]"
         if v is None:
             text = "-"
         elif self.private:
@@ -480,7 +503,8 @@ class AssetVwrApp(App):
         price = f"{fmt_num(v.price, price_digits(a))} {ccy}"
         if self.private:
             right = f"{PRIVATE} {base}" if same else f"{PRIVATE} {ccy} ≈ {PRIVATE} {base}"
-            return f"{label}{PRIVATE} × {price} = {right} · {PRIVATE}"
+            tail = "" if a.symbol in self.excluded else f" · {PRIVATE}"     # no share (D-060)
+            return f"{label}{PRIVATE} × {price} = {right}{tail}"
         if v.price is None:
             return f"{label}{fmt_holdings(v.holdings)}  [dim](no price yet)[/]"
         left = f"{label}{fmt_holdings(v.holdings)} × {price}"
@@ -488,10 +512,14 @@ class AssetVwrApp(App):
             return (f"{left} = {fmt_num(v.native, 2)} {ccy} ≈ [yellow]? {base}[/] "
                     f"[dim]({v.reason})[/]")
         pct = fmt_share(share(v, self.total))
+        if a.symbol in self.excluded:            # real value shown, but no share (D-060)
+            pct = ""
+        else:
+            pct = f" · {pct} of portfolio"
         if same:
-            return f"{left} = [b]{fmt_num(v.base_value, 2)} {base}[/] · {pct} of portfolio"
+            return f"{left} = [b]{fmt_num(v.base_value, 2)} {base}[/]{pct}"
         return (f"{left} = {fmt_num(v.native, 2)} {ccy} ≈ [b]{fmt_num(v.base_value, 2)} {base}[/]"
-                f" · {pct} of portfolio")
+                f"{pct}")
 
     def _detail_block(self, a: Asset, st: Optional[Stats]) -> str:
         """Info block of the selected asset, shown above table and chart (D-041)."""
@@ -500,7 +528,10 @@ class AssetVwrApp(App):
         remote = f" ({a.remote_symbol})" if a.remote_symbol != a.symbol else ""
         parts = [a.type, (st.exchange if st else ""), ccy, f"{a.provider}{remote}"]
         meta = " · ".join(escape(p) for p in parts if p)
-        lines = [f"[b]{escape(a.symbol)}[/]  {escape(name)}  [dim]{meta}[/]"]
+        lines = []
+        if a.symbol in self.excluded:            # prominent, above everything else (D-060)
+            lines.append("[b black on yellow] EXCLUDED FROM TOTAL [/]  [dim](x to include)[/]")
+        lines.append(f"[b]{escape(a.symbol)}[/]  {escape(name)}  [dim]{meta}[/]")
         price = fmt_num(st.price, price_digits(a)) if st else "-"
         chg = _color_pct(st.change_pct) if st else "-"
         age = fmt_age(st.updated) if st and st.updated else "-"
@@ -554,6 +585,8 @@ class AssetVwrApp(App):
         lines.append("[b]More keys[/] (not in the footer)")
         lines.append(f"  l       list shows symbol / name (now: {self.list_label}; "
                      "also: click the column header)")
+        lines.append("  t       real-time mode: re-read the cache every "
+                     f"{self.cfg.ui.realtime_interval:g} s (now: {'on' if self.realtime else 'off'})")
         lines.append("  Tab     switch focus between the panes")
         lines.append("  Esc     restore a maximized pane / clear the filter")
         return "\n".join(lines)
@@ -580,12 +613,16 @@ class AssetVwrApp(App):
         rt = f"[green]RT {self.cfg.ui.realtime_interval:g}s[/]" if self.realtime else "RT off"
         st = self.stats.get(self.selected)
         age = fmt_age(st.updated) if st and st.updated else "-"
-        tot, excluded = total(self.values.values())
+        tot, excluded = total(self._included().values())
         extra = ""
         if tot is not None:
             amount = PRIVATE if self.private else fmt_value(tot)
             excl = f" ({excluded} excl.)" if excluded else ""
             extra = f" | total {amount} {self.cfg.base_currency}{excl}{self._total_change()}"
+        elif any(v is not None for v in self.values.values()):   # held, but all excluded
+            extra = " | total: all assets excluded"
+        if self.excluded:                        # only a hint; details in list and pane (D-060)
+            extra += " | [yellow]excluded[/]"
         if self.private:
             extra += " | [yellow]private[/]"
         if self.fetch_run is not None and self.fetch_run.running:
@@ -598,7 +635,7 @@ class AssetVwrApp(App):
     def _total_change(self) -> str:
         """'  +10,000 EUR (+7.0%) 5D' next to the total (D-056); masked when private."""
         refs = {i: st.ref for i, st in self.stats.items()}
-        diff, start, excluded = total_change(self.values, refs, self.cfg.base_currency,
+        diff, start, excluded = total_change(self._included(), refs, self.cfg.base_currency,
                                              self.rates)
         if diff is None:
             return ""
@@ -806,6 +843,31 @@ class AssetVwrApp(App):
         self._render_list()
         self._render_detail()
 
+    def action_toggle_exclude(self) -> None:
+        """'x' or a click on "x,X Exclude": the selected asset is left out of the total,
+        the total change and the shares, or counted again (D-060). Session only."""
+        a = self.asset
+        if a is None:
+            self.notify("No asset selected.", severity="warning")
+            return
+        if a.symbol in self.excluded:
+            self.excluded.discard(a.symbol)
+        else:
+            self.excluded.add(a.symbol)
+        self._exclusion_changed()
+
+    def action_include_all(self) -> None:
+        """'X': every asset counts for the total again (D-060)."""
+        if self.excluded:
+            self.excluded.clear()
+            self._exclusion_changed()
+
+    def _exclusion_changed(self) -> None:
+        """Total and shares change; the list order does not (value sort uses real values)."""
+        self.total = total(self._included().values())[0]
+        self._render_list()
+        self._render_detail()
+
     def action_toggle_realtime(self) -> None:
         self.realtime = not self.realtime
         if self.realtime:
@@ -944,6 +1006,8 @@ class AssetVwrApp(App):
         pane is sized again, once, for the new assets (D-050)."""
         sym = self.asset.symbol if self.asset else None
         self.cfg = cfg
+        # exclusions follow the symbol; deleted (or renamed) assets drop out (D-060)
+        self.excluded &= {a.symbol for a in cfg.assets}
         self.selected = next((i for i, a in enumerate(cfg.assets) if a.symbol == sym), 0)
         self.shown = []                          # forces a rebuild of the list
         self.stats, self.values = {}, {}

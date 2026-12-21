@@ -831,6 +831,45 @@ choices made by the implementing agent within those constraints.
   a hint). Without `o` reordering would have been lost.
 * Arrow keys in the viewer's table view (planned 2026-12-14) are not part of 0.5.3.
 
+## D-060 Exclude assets from the total for the session *(owner, agent detail)* — 0.5.4
+
+* Owner: "my portfolio may be 5 % under water, but only because Bitcoin performed badly" —
+  see the portfolio without one or more assets, temporarily.
+* Key `x` excludes / includes the selected asset; `X` includes all again (like `f` / `F`).
+  Session only (owner): kept in `AssetVwrApp.excluded` by symbol, never written to the
+  config; survives refresh, real-time reloads and fetch; an edit-screen save drops
+  symbols that no longer exist (deleted or renamed asset).
+* Excluded assets leave the total, the total change (D-056) and the share base (D-039):
+  `portfolio.without` filters the values before `total` / `share` / `total_change`. The
+  change % is the change of what remains, not "old total minus the asset". Owner: the
+  totals must match — the top-bar total is the sum of the Value cells that still show a
+  number (computed from exact values; adding rounded cells by hand can differ by 1).
+* Display — options discussed: name prefix marker (`-`, `x`, `✕`; would cost 2 cells of
+  the label or resize the pane), dimmed row (owner: can be unreadable), value in
+  parentheses, strikethrough (not in older terminals). Owner chose the columns:
+  * Value cell shows `excl.` (yellow; also in privacy mode, also for an asset without
+    holdings — owner: set the marker anyway). Share cell shows `-`; the asset's own %
+    stays. No layout change: `excl.` fits the minimum value column (5).
+  * Top bar: only a short `excluded` hint (owner: the title is crowded; no names, no
+    count), shown in privacy mode too. All held assets excluded: `total: all assets
+    excluded`. The existing `(n excl.)` still means "no value / no reference price".
+  * Detail pane: **EXCLUDED FROM TOTAL** (black on yellow) above the asset, `(x to
+    include)`; the position line shows the real value without the "% of portfolio".
+* Sort by value keeps using the real value (D-035), so `x` never moves rows.
+* No asset selected: `x` shows a warning. Without any holdings there is no value column,
+  so the marker shows only in the detail pane and the top bar.
+
+## D-061 Footer: `x,X Exclude` replaces `t RealTime` *(owner)* — 0.5.4
+
+* Owner: squeeze the exclude hint in; real-time mode is a niche use case, hide its hint.
+  `t` stays bound and is in the command palette, the README and the Info pop-up
+  ("More keys", with the interval and on/off).
+* `x,X Exclude` is a combined hint on click-only key `f21` (`CLICK_EXCLUDE`, as D-053):
+  a click excludes / includes the selected asset. Label not "Exclude (all)", because `X`
+  includes all. One column longer than `t RealTime`: about 136 columns with `^p palette`.
+* Version 0.5.4 (agent), on top of 0.5.3. The table-view arrow keys (planned 2026-12-14)
+  are still not included.
+
 ---
 
 ## Backlog (not decided)

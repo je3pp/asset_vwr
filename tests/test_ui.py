@@ -308,10 +308,10 @@ def test_footer_order_info_last():
     """D-029 / D-053: footer key hints in order of importance; Info is the last visible one."""
     shown = [(b.key_display or b.key, b.description) for b in AssetVwrApp.BINDINGS if b.show]
     assert [d for _, d in shown] == ["Quit", "View", "Scope", "Sort", "News", "Refresh",
-                                     "Fetch (all)", "RealTime", "Private", "Filter", "Edit",
+                                     "Fetch (all)", "Exclude", "Private", "Filter", "Edit",
                                      "Info"]
     keys = dict((d, k) for k, d in shown)
-    assert keys["Scope"] == "+,-" and keys["Fetch (all)"] == "f,F"
+    assert keys["Scope"] == "+,-" and keys["Fetch (all)"] == "f,F" and keys["Exclude"] == "x,X"
 
 
 def _holdings_cfg(tmp_path, ui=None):

@@ -5,16 +5,17 @@ Terminal financial assets dashboard for people who live in the shell. Stocks, ET
 ![Graph](docs/financial-assets-viewer1.png)
 ![Table](docs/financial-assets-viewer2.png)
 
-There are two programs: a viewer and a data collector. They share one SQLite cache:
+There are two programs: a viewer and a data collector. 
 
 | Program             | Role                                                                  |
 |---------------------|-----------------------------------------------------------------------|
-| `asset_vwr-collect` | One-shot collector. Runs all configured providers sequentially and writes to the cache. Run it for example from cron, or once before you run the viewer. |
-| `asset_vwr`         | The viewer. Reads the cache. Its edit screen (`e`) maintains the assets in the config; `f` / `F` start the collector for you. |
+| `asset_vwr-collect` | One-shot collector. Runs all configured providers sequentially and writes to the cache.  |
+| `asset_vwr`         | The viewer. Reads the cache. Its edit screen (`e`) maintains the assets in the config. |
 
-The collector can be triggered for example by a cron job, or from within the viewer.
+The programs share the cache. The collector can be triggered for example by a cron job, or from within the viewer.
 
 Design rationale for every choice is in [docs/DECISIONS.md](docs/DECISIONS.md).
+
 How to add a data provider: [docs/PROVIDERS.md](docs/PROVIDERS.md).
 
 ---
@@ -23,7 +24,7 @@ How to add a data provider: [docs/PROVIDERS.md](docs/PROVIDERS.md).
 
 * Linux, Python **3.9 or newer** (tested with 3.9 and 3.13). Windows is supported
   since 0.3.3 (see [Windows](#windows)); WSL counts as Linux.
-* Internet access for the online collectors. Currently there is only Yahoo Finance via `yfinance`.
+* Internet access for the online collector. Currently there is only Yahoo Finance via `yfinance`.
 * A terminal with 256 colours / UTF-8 (braille characters are used for charts).
 
 | OS             | Python                                   | Install prerequisites (as root)                       |
@@ -258,17 +259,18 @@ it from both; add `-p` to pick one. Disabled providers (`enabled = false`) stay
 skipped, with a warning. The info pop-up (`i`) marks a provider's last run as
 *partial* when it touched only some of its assets.
 
-### cron example
+### cron
 
 ```cron
-# every 15 minutes on weekdays during European/US market hours, plus hourly otherwise
-*/15 7-22 * * 1-5  /home/me/asset_vwr/.venv/bin/asset_vwr-collect -q >> /home/me/.cache/asset_vwr/collect.log 2>&1
+# every 5 minutes on weekdays during European/US market hours, plus hourly otherwise
+*/5 7-22 * * 1-5  /home/me/asset_vwr/.venv/bin/asset_vwr-collect -q >> /home/me/.cache/asset_vwr/collect.log 2>&1
 0   *    * * *    /home/me/asset_vwr/.venv/bin/asset_vwr-collect -q >> /home/me/.cache/asset_vwr/collect.log 2>&1
 ```
 
-Overlapping runs are prevented by a lock file (`cache.lock` next to the cache; not on Windows, see [Windows](#windows)).
-
-Be gentle: Yahoo rate-limits aggressive clients; every 15 minutes for a watch-list of a few dozen symbols should be fine, but YMMW.
+Overlapping runs are prevented by a lock file (`cache.lock` next to the cache;
+not on Windows, see [Windows](#windows)).
+Be gentle: Yahoo rate-limits aggressive clients; every 5 minutes for a
+watch-list of a few dozen symbols is fine.
 
 ## 5. Use the viewer
 
@@ -286,6 +288,8 @@ asset_vwr
 | `+` / `-`      | widen / narrow the time scope: 1D 5D 1M YTD 6M 1Y 5Y MAX        |
 | `s`            | sort the list: config order → A–Z → best → worst → value → config order |
 | `p`            | privacy: mask holdings, values and the total (`•••`)            |
+| `x`            | exclude the selected asset from the total, or include it again (this session only) |
+| `X`            | include all excluded assets again                               |
 | `l`            | list shows the symbol or the name (also: click the column header; no footer hint) |
 | `/`            | filter the list by symbol or name; `Enter` back, `Esc` clears   |
 | `i`            | setup / info pop-up (`i`, `Esc` or `q` closes it)               |
@@ -294,7 +298,7 @@ asset_vwr
 | `f`            | fetch the selected asset now (runs `asset_vwr-collect -a SYMBOL`, shows its output) |
 | `F`            | fetch all assets now (asks first; runs `asset_vwr-collect`)     |
 | `e`            | edit screen: add, delete, modify and reorder the assets in `config.toml` |
-| `t`            | toggle real-time mode (re-read the cache every `realtime_interval` s) |
+| `t`            | toggle real-time mode (re-read the cache every `realtime_interval` s; no footer hint) |
 | `Ctrl+P`       | Textual command palette (theme, maximize pane, keys, screenshot, quit); a theme you pick is saved as `[ui] theme` |
 | `Esc`          | restore a maximized pane                                        |
 | `q`            | quit                                                            |
@@ -306,10 +310,21 @@ asset_vwr
   (the `+` / `-` keys stop at the ends).
 * `f,F Fetch (all)` opens a small pop-up: **Selected**, **All** or **Cancel**
   (`All` starts at once, without the extra y/n of `F`).
+* `x,X Exclude` excludes or includes the selected asset, like `x` (0.5.4).
 * `^p palette` (far right) opens the command palette.
 
-All hints fit in about 135 columns; on narrower terminals the right-most ones
+All hints fit in about 136 columns; on narrower terminals the right-most ones
 (Info, Edit, …) are cut off first, but their keys still work.
+
+**Exclude from the total** (`x`, 0.5.4): to see the portfolio without, say, Bitcoin,
+select it and press `x`. Its Value cell shows `excl.` and its Share `-`; its own % stays.
+The total, the total change and the other shares then count only the included assets, so
+the total is the sum of the Value cells that still show a number. The top bar shows a
+short `excluded` hint (also in privacy mode), and the detail pane shows
+**EXCLUDED FROM TOTAL** above the asset, with its real value. `x` again or `X` (all)
+counts it again. Exclusions last for this session only (never written to the config),
+survive refresh and fetch, and are dropped when the asset is deleted or renamed in the
+edit screen. Sort by value keeps the real value, so the list does not reorder.
 
 One **time scope** applies everywhere: the % next to each asset in the list,
 the scope table marker, and the chart all use it, and it stays when you switch

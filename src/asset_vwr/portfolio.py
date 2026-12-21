@@ -118,6 +118,15 @@ def total(values: Iterable[Optional[Value]]) -> Tuple[Optional[float], int]:
     return (s if held else None), excluded
 
 
+def without(values: Dict[int, Optional[Value]], skip: Iterable[int]
+            ) -> Dict[int, Optional[Value]]:
+    """``values`` without the indices in ``skip``: the assets excluded from the total with
+    'x' (D-060). ``total``, ``share`` and ``total_change`` then see the included assets only,
+    so the total is the sum of the value cells that still show a number."""
+    skip = set(skip)
+    return {i: v for i, v in values.items() if i not in skip}
+
+
 def share(v: Optional[Value], tot: Optional[float]) -> Optional[float]:
     """Percent of the portfolio total (D-039); None without a base value or a total."""
     if v is None or v.base_value is None or not tot:
